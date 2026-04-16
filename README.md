@@ -28,6 +28,28 @@ flowchart TD
     A-->>F: Return feedback
     F-->>U: Show glucose prediction + suggestions
 
+
+
+
+
+
+sequenceDiagram
+    participant U as User
+    participant API as Azure Function
+    participant AI as Azure OpenAI
+    participant DB as Cosmos DB
+    participant MEM as Memory Engine
+
+    U->>API: Log meal
+    API->>AI: Analyze meal
+    AI-->>API: Meal JSON
+
+    API->>DB: Fetch user memory
+    API->>MEM: Combine memory + meal
+    MEM-->>API: Personalized insights
+
+    API->>DB: Save meal + update memory
+    API-->>U: Personalized response
     E --> F
     F --> A
 
