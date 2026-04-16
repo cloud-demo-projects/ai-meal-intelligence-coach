@@ -1,6 +1,6 @@
 from openai import AzureOpenAI
 import os
-from shared_code.helpers.utils import clean_json_response
+from shared_code.helpers.utils import clean_json_response, safe_parse_ai_output
 
 client = AzureOpenAI(
     api_key=os.environ["AZURE_OPENAI_API_KEY"],
@@ -43,6 +43,4 @@ def analyze_meal(meal_text, image_url=None):
     )
 
     raw = response.choices[0].message.content
-    parsed = clean_json_response(raw)
-
-    return parsed
+    return safe_parse_ai_output(raw)
