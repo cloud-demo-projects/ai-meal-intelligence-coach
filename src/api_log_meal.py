@@ -4,8 +4,12 @@ import json
 import datetime
 from shared_code.models.payload import MealLog
 from shared_code.services.azureopenai_client import analyze_meal
+from shared_code.services.food_pattern_engine import update_food_patterns
 from shared_code.services.insight_engine import generate_insights
 from shared_code.helpers.utils import validate_payload
+from shared_code.services.history_service import get_recent_meals
+from shared_code.services.pattern_engine import compute_user_patterns
+from shared_code.services.insight_engine import generate_personalized_insights  
 
 app =func.Blueprint()
 
@@ -28,13 +32,35 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
         ai_meal_analysis, database_meal_id = analyze_meal(request_payload)
 
         # Insight logic
-        insights = generate_insights(ai_meal_analysis, database_meal_id)
+        generate_insights(ai_meal_analysis, database_meal_id)
+
+        # =========================
+        # FETCH USER HISTORY
+        # =========================
+        history = get_recent_meals(request_payload.userId, limit=10) # Fetch recent meals for pattern analysis - adjust limit as needed
+
+        # =========================
+        # COMPUTE PATTERNS
+        # =========================
+        patterns = compute_user_patterns(history) # Compute patterns based on recent meal history - this can include average glycemic impact, common meal types, etc.
+
+        # =========================
+        # PERSONALIZED INSIGHTS
+        # =========================
+        insights = generate_personalized_insights(request_payload.userId, request_payload.mealText, patterns, ai_meal_analysis, request_payload.mealType) # Generate personalized insights based on patterns and current meal analysis - this can provide more tailored feedback to the user
+
+        # =========================
+        # After analysis and insights are generated, update food patterns with new meal data to ensure patterns evolve with each meal logged
+        # =========================
+        #
+        update_food_patterns(request_payload.userId, request_payload.mealText, ai_meal_analysis)
 
         response = {
             "mealId": database_meal_id,
             "userId": request_payload.userId,
             "meal": request_payload.mealText,
             "analysis": ai_meal_analysis,
+            "patterns": patterns,
             "insights": insights,
             "timestamp": datetime.datetime.utcnow().isoformat()
         }

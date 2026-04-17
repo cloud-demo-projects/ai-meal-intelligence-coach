@@ -66,3 +66,11 @@ def clean_json_response(content: str):
     content = re.sub(r"```json|```", "", content).strip()
 
     return json.loads(content)
+
+
+def impact_to_score(impact: str):
+    return {
+        "low": 1,
+        "medium": 2,
+        "high": 3
+    }.get(impact, 2)

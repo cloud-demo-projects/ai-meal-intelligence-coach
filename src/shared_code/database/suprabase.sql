@@ -102,7 +102,23 @@ create table if not exists insights (
 create index if not exists idx_insights_user_id on insights(user_id);
 
 
+-- =========================
+-- food_patterns (to track patterns related to specific foods across meals)
+-- =========================
+create table if not exists food_patterns (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references users(id) on delete cascade,
 
+  food_name text,
+
+  total_score numeric default 0,
+  count integer default 0,
+  avg_score numeric,
+
+  last_updated timestamp with time zone default now()
+);
+
+create index if not exists idx_food_user on food_patterns(user_id);
 
 
 
