@@ -3,6 +3,8 @@ AI meal intelligence coach to do-
 - Cognitive Offloading
 - Intelligent Engine
 
+AI → Data → Memory → Pattern → Personal Intelligence
+
 flowchart TD
 
     sequenceDiagram
