@@ -1,6 +1,18 @@
+import azure.functions as func
 import json
 import re
 from shared_code.models.payload import MealAnalysis
+from pydantic import ValidationError
+
+def validate_payload(req: func.HttpRequest, model_class):
+    try:
+        request_body = req.get_json()
+        request_payload = model_class(**request_body)
+        return request_payload, None
+
+    except ValidationError as e:
+        return None, f"Invalid JSON payload: {str(e)}"
+
 
 def extract_json(text: str) -> str:
     """
@@ -48,7 +60,7 @@ def safe_parse_ai_output(raw_text: str):
             "error": str(e)
         }
 
-        
+
 def clean_json_response(content: str):
     # remove ```json ... ``` wrappers if they appear
     content = re.sub(r"```json|```", "", content).strip()

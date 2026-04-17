@@ -2,39 +2,41 @@ import azure.functions as func
 import logging
 import json
 import datetime
+from shared_code.models.payload import MealLog
 from shared_code.services.azureopenai_client import analyze_meal
 from shared_code.services.insight_engine import generate_insights
+from shared_code.helpers.utils import validate_payload
 
 app =func.Blueprint()
 
-@app.route(route="log-meal", methods=["POST"], auth_level=func.AuthLevel.FUNCTION)
+@app.route(route="meals", methods=["POST"], auth_level=func.AuthLevel.FUNCTION)
 def log_meal(req: func.HttpRequest) -> func.HttpResponse:
     try:
-        body = req.get_json()
+        logging.info(f"Received log meal request: {req.get_body()}")
 
-        user_id = body.get("userId")
-        meal_text = body.get("mealText")
-        image_url = body.get("imageUrl")
-        timestamp = body.get("timestamp")
+        # Payload validation
+        request_payload, error = validate_payload(req, MealLog)
 
-        if not meal_text:
+        if error:
             return func.HttpResponse(
-                json.dumps({"error": "mealText is required"}),
+                json.dumps({"error": error}),
                 status_code=400,
                 mimetype="application/json"
             )
 
-        # AI call
-        ai_result = analyze_meal(meal_text, image_url)
+        # Persist meal prompt and call AI
+        ai_meal_analysis, database_meal_id = analyze_meal(request_payload)
 
         # Insight logic
-        insights = generate_insights(user_id, ai_result)
+        insights = generate_insights(ai_meal_analysis, database_meal_id)
 
         response = {
-            "meal": meal_text,
-            "analysis": ai_result,
+            "mealId": database_meal_id,
+            "userId": request_payload.userId,
+            "meal": request_payload.mealText,
+            "analysis": ai_meal_analysis,
             "insights": insights,
-            "timestamp": timestamp or datetime.datetime.utcnow().isoformat()
+            "timestamp": datetime.datetime.utcnow().isoformat()
         }
 
         return func.HttpResponse(

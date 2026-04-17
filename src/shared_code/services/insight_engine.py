@@ -1,11 +1,24 @@
-def generate_insights(user_id, ai_result):
+import logging
+from supabase import create_client
+import os
 
-    glycemic = ai_result.get("glycemicImpact")
+supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
 
-    if glycemic == "high":
-        return "High spike risk. Add fiber or reduce carbs."
 
-    if glycemic == "medium":
-        return "Moderate impact. Consider balancing with protein/fiber."
+def generate_insights(ai_meal_analysis, database_meal_id):
 
-    return "Stable meal. Good glucose control."
+    analysis_res = supabase.table("meal_analysis").insert({
+            "meal_id": database_meal_id,
+            "protein": ai_meal_analysis["macros"].get("protein"),
+            "carbs": ai_meal_analysis["macros"].get("carbs"),
+            "fat": ai_meal_analysis["macros"].get("fat"),
+            "glycemic_impact": ai_meal_analysis.get("glycemicImpact"),
+            "predicted_spike": ai_meal_analysis.get("predictedSpike"),
+            "suggestions": ai_meal_analysis.get("suggestions", [])
+        }).execute()
+
+    if not analysis_res.data:
+        raise Exception("Analysis insert failed")
+
+    logging.info(f"Saved meal analysis for meal {database_meal_id}: {analysis_res.data}")
+

@@ -11,3 +11,12 @@ class MealAnalysis(BaseModel):
     glycemicImpact: str
     predictedSpike: str
     suggestions: List[str]
+
+class MealLog(BaseModel):
+    userId: str
+    mealText: str
+    mealType: str = None
+
+class User(BaseModel):
+    email: str
+    displayName: str = None
