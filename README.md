@@ -5,6 +5,43 @@ AI meal intelligence coach to do-
 
 AI → Data → Memory → Pattern → Personal Intelligence
 
+routes (Azure Functions)
+    ↓
+services (business logic)
+    ↓        ↓
+ai_layer     db_layer
+
+
+project/
+│
+├── app.py
+│
+├── routes/
+│   └── log_meal.py
+│
+├── services/
+│   ├── meal_service.py          ← main orchestration
+│   ├── insight_service.py
+│   ├── pattern_service.py
+│   └── food_service.py
+│
+├── ai/
+│   └── openai_client.py         ← ONLY AI calls
+│
+├── db/
+│   ├── supabase_client.py
+│   ├── meal_repository.py
+│   ├── analysis_repository.py
+│   └── food_repository.py
+│
+├── utils/
+│   ├── json_parser.py
+│   └── scoring.py
+│
+└── models/
+    └── schemas.py
+
+
 flowchart TD
 
     sequenceDiagram

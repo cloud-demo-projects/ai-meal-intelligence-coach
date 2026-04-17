@@ -31,6 +31,11 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
         # Persist meal prompt and call AI
         ai_meal_analysis, database_meal_id = analyze_meal(request_payload)
 
+        # =========================
+        # After analysis and insights are generated, update food patterns with new meal data to ensure patterns evolve with each meal logged
+        # =========================
+        update_food_patterns(request_payload.userId, request_payload.mealText, ai_meal_analysis)
+
         # Insight logic
         generate_insights(ai_meal_analysis, database_meal_id)
 
@@ -48,12 +53,6 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
         # PERSONALIZED INSIGHTS
         # =========================
         insights = generate_personalized_insights(request_payload.userId, request_payload.mealText, patterns, ai_meal_analysis, request_payload.mealType) # Generate personalized insights based on patterns and current meal analysis - this can provide more tailored feedback to the user
-
-        # =========================
-        # After analysis and insights are generated, update food patterns with new meal data to ensure patterns evolve with each meal logged
-        # =========================
-        #
-        update_food_patterns(request_payload.userId, request_payload.mealText, ai_meal_analysis)
 
         response = {
             "mealId": database_meal_id,
