@@ -1,5 +1,7 @@
 # demo-ai-meal-intelligence-coach
-AI meal intelligence coach
+AI meal intelligence coach to do-
+- Cognitive Offloading
+- Intelligent Engine
 
 flowchart TD
 
