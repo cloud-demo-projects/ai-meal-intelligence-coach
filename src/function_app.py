@@ -1,6 +1,6 @@
 import azure.functions as func
-from api_log_meal import app as api_log_meal
-from api_users import app as api_users
+from routes.api_log_meal import app as api_log_meal
+from routes.api_users import app as api_users
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 

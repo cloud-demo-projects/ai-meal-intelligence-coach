@@ -14,7 +14,7 @@ ai_layer     db_layer
 
 project/
 │
-├── app.py
+├── function_app.py
 │
 ├── routes/
 │   └── log_meal.py

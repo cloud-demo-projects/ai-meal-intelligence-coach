@@ -9,7 +9,7 @@ from shared_code.services.insight_engine import generate_insights
 from shared_code.helpers.utils import validate_payload
 from shared_code.services.history_service import get_recent_meals
 from shared_code.services.pattern_engine import compute_user_patterns
-from shared_code.services.insight_engine import generate_personalized_insights  
+from shared_code.services.insight_engine import generate_personalized_insights
 
 app =func.Blueprint()
 
