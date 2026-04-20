@@ -1,7 +1,7 @@
 import os
 from openai import AzureOpenAI
 from ai.base_ai_client import BaseAIClient
-from shared_code.helpers.utils import safe_parse_ai_output
+from helpers.utils import safe_parse_ai_output
 
 
 class AzureOpenAIClient(BaseAIClient):

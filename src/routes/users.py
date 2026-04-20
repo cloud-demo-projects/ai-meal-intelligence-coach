@@ -1,9 +1,9 @@
 import azure.functions as func
 import logging
 import json
-from shared_code.helpers.utils import validate_payload
-from shared_code.models.payload import User
-from shared_code.services.azureopenai_client import  create_user, fetch_all_users
+from helpers.utils import validate_payload
+from models.payload import User
+from database.user_repository import create_user, fetch_all_users
 
 app =func.Blueprint()
 
@@ -11,13 +11,12 @@ app =func.Blueprint()
 def get_users(req: func.HttpRequest) -> func.HttpResponse:
     try:
 
-        # AI call
-        response = fetch_all_users()
+        result = fetch_all_users()
 
-        if response:
+        if result:
             logging.info(f"Users fetched successfully")
             return func.HttpResponse(
-                json.dumps(response),
+                json.dumps(result),
                 status_code=200,
                 mimetype="application/json"
             )
@@ -46,21 +45,13 @@ def create_users(req: func.HttpRequest) -> func.HttpResponse:
                 mimetype="application/json"
             )
 
-        # AI call
-        ai_result = create_user(request_payload)
+        result = create_user(request_payload)
 
-        if ai_result:
-            logging.info(f"User created successfully: {request_payload.email}")
-            response = {
-                "email": {request_payload.email},
-                "Result": "User onboarded successfully"
-            }
-
-            return func.HttpResponse(
-                json.dumps(response),
-                status_code=200,
-                mimetype="application/json"
-            )
+        return func.HttpResponse(
+            json.dumps(result),
+            status_code=200,
+            mimetype="application/json"
+        )
 
     except Exception as e:
         return func.HttpResponse(

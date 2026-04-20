@@ -5,11 +5,80 @@ AI meal intelligence coach to do-
 
 AI → Data → Memory → Pattern → Personal Intelligence
 
+
+![alt text](<mermaid-diagram (2).png>)
+
+![alt text](<mermaid-diagram (1).png>)
+
+Routes
+  ↓
+Application Layer (use-cases)
+  ↓
+Domain Layer (business logic)
+  ↓
+Infrastructure Layer
+   ├── Repositories (DB)
+   └── AI Providers
+
+
+project/
+│
+├── app.py
+│
+├── routes/                     # HTTP layer (Azure Functions)
+│   └── log_meal.py
+│
+├── application/                # Use-case layer (orchestration entry)
+│   └── process_meal_usecase.py
+│
+├── orchestrators/              # Flow control (optional but powerful)
+│   └── meal_orchestrator.py
+│
+├── domain/                     # PURE business logic (no infra)
+│   ├── models/
+│   │   └── meal.py
+│   │
+│   ├── services/
+│   │   ├── pattern_engine.py
+│   │   └── insight_engine.py
+│   │
+│   └── value_objects/
+│       └── analysis.py
+│
+├── services/                   # Thin coordination layer
+│   ├── meal_service.py
+│   └── food_service.py
+│
+├── infrastructure/             # External dependencies
+│   ├── db/
+│   │   ├── client.py
+│   │   ├── base_repository.py
+│   │   ├── meal_repository.py
+│   │   ├── analysis_repository.py
+│   │   └── food_repository.py
+│   │
+│   └── ai/
+│       ├── base_ai_client.py
+│       ├── client_factory.py
+│       └── azure_openai_client.py
+│
+├── utils/
+│   ├── json_parser.py
+│   └── scoring.py
+│
+└── config/
+    └── settings.py
+
+
+
+
+
 routes (Azure Functions)
     ↓
 services (business logic)
     ↓        ↓
 ai_layer     db_layer
+
 
 
 project/

@@ -1,8 +1,20 @@
 import azure.functions as func
 import json
 import re
-from shared_code.models.payload import MealAnalysis
+from models.payload import MealAnalysis
 from pydantic import ValidationError
+
+def extract_foods(meal_text: str):
+
+    # VERY simple tokenizer (upgrade later)
+    stop_words = {"with", "and", "the", "a", "of"}
+
+    words = meal_text.lower().replace(",", "").split()
+
+    foods = [w for w in words if w not in stop_words]
+
+    return list(set(foods))  # unique foods
+
 
 def validate_payload(req: func.HttpRequest, model_class):
     try:
