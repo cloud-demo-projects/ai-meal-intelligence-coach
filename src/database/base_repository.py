@@ -1,4 +1,4 @@
-from database.client import DatabaseClient
+from database.database_client import DatabaseClient
 
 class BaseRepository:
 

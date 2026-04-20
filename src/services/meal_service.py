@@ -1,8 +1,8 @@
 import datetime
-from services.azureopenai_client import analyze_meal
+from ai.azureopenai_client import analyze_meal
 from database.analysis_repository import generate_insights
-from services.pattern_engine import compute_user_patterns
-from services.insight_engine import generate_personalized_insights
+from helpers.pattern_engine import compute_user_patterns
+from helpers.insight_engine import generate_personalized_insights
 from  database.meal_repository import update_food_patterns
 from database.meal_repository import get_recent_meals
 

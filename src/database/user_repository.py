@@ -1,6 +1,6 @@
 import logging
 import uuid
-from services.supabase_client import supabase
+from database.supabase_client import supabase
 
 
 # Fetch all users from DB

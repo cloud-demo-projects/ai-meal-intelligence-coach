@@ -2,7 +2,7 @@
 import datetime
 import logging
 from helpers.utils import impact_to_score, extract_foods
-from services.supabase_client import supabase
+from database.supabase_client import supabase
 
 
 def get_recent_meals(user_id, limit=10):
