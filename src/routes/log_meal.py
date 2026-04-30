@@ -12,7 +12,6 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
     try:
         logging.info(f"Received log meal request: {req.get_body()}")
 
-        # Payload validation
         request_payload, error = validate_payload(req, MealLog)
 
         if error:

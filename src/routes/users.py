@@ -3,7 +3,7 @@ import logging
 import json
 from helpers.utils import validate_payload
 from models.payload import User
-from database.user_repository import create_user, fetch_all_users
+from services.user_service import fetch_all_users, create_user_account
 
 app =func.Blueprint()
 
@@ -45,7 +45,7 @@ def create_users(req: func.HttpRequest) -> func.HttpResponse:
                 mimetype="application/json"
             )
 
-        result = create_user(request_payload)
+        result = create_user_account(request_payload)
 
         return func.HttpResponse(
             json.dumps(result),

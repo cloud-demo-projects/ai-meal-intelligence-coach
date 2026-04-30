@@ -1,133 +1,135 @@
 # log meal to DB without analysis - used when we want to log meal first and analyze later (e.g. with image upload flow)
 import datetime
 import logging
+from database.base_repository import BaseRepository
 from helpers.utils import impact_to_score, extract_foods
-from database.supabase_client import supabase
 
 
-def get_recent_meals(user_id, limit=10):
+class MealRepository(BaseRepository):
 
-    res = supabase.table("meals") \
-        .select("id, meal_type, meal_time, meal_analysis(*)") \
-        .eq("user_id", user_id) \
-        .order("meal_time", desc=True) \
-        .limit(limit) \
-        .execute()
+    def get_recent_meals(self, user_id, limit=10):
 
-    return res.data if res.data else []
-
-
-def update_food_patterns(user_id, meal_text, analysis):
-    logging.info(f"Updating food patterns for user {user_id} based on meal: {meal_text} with analysis: {analysis}")
-
-    foods = extract_foods(meal_text)
-    score = impact_to_score(analysis.get("glycemicImpact"))
-
-    for food in foods:
-
-        # check if food already exists
-        res = supabase.table("food_patterns") \
-            .select("*") \
+        res = self.db.table("meals") \
+            .select("id, meal_type, meal_time, meal_analysis(*)") \
             .eq("user_id", user_id) \
-            .eq("food_name", food) \
+            .order("meal_time", desc=True) \
+            .limit(limit) \
             .execute()
 
-        if res.data:
-            record = res.data[0]
-
-            new_count = record["count"] + 1
-            new_total = record["total_score"] + score
-            new_avg = round(new_total / new_count, 2)
-
-            supabase.table("food_patterns").update({
-                "count": new_count,
-                "total_score": new_total,
-                "avg_score": new_avg
-            }).eq("id", record["id"]).execute()
-
-        else:
-            supabase.table("food_patterns").insert({
-                "user_id": user_id,
-                "food_name": food,
-                "count": 1,
-                "total_score": score,
-                "avg_score": score
-            }).execute()
+        return res.data if res.data else []
 
 
-def add_food_insights(user_id, meal_text):
-    logging.info(f"Extracting foods from meal text for food insights: {meal_text}")
+    def update_food_patterns(self, user_id, meal_text, analysis):
+        logging.info(f"Updating food patterns for user {user_id} based on meal: {meal_text} with analysis: {analysis}")
 
-    foods = extract_foods(meal_text)
+        foods = extract_foods(meal_text)
+        score = impact_to_score(analysis.get("glycemicImpact"))
 
-    good = []
-    bad = []
+        for food in foods:
 
-    for food in foods:
-        res = supabase.table("food_patterns") \
-            .select("avg_score") \
-            .eq("user_id", user_id) \
-            .eq("food_name", food) \
-            .execute()
+            # check if food already exists
+            res = self.db.table("food_patterns") \
+                .select("*") \
+                .eq("user_id", user_id) \
+                .eq("food_name", food) \
+                .execute()
 
-        if res.data:
-            score = res.data[0]["avg_score"]
+            if res.data:
+                record = res.data[0]
 
-            if score <= 1.5:
-                good.append(food)
-            elif score >= 2:
-                bad.append(food)
+                new_count = record["count"] + 1
+                new_total = record["total_score"] + score
+                new_avg = round(new_total / new_count, 2)
 
-    insights = []
+                self.db.table("food_patterns").update({
+                    "count": new_count,
+                    "total_score": new_total,
+                    "avg_score": new_avg
+                }).eq("id", record["id"]).execute()
 
-    if good:
-        insights.append(f"These foods work well for you: {', '.join(good)}")
-
-    if bad:
-        insights.append(f"These foods tend to spike you: {', '.join(bad)}")
-
-    logging.info(f"Generated food insights: {insights}")
-
-    return insights
-
-
-def log_meal(request_payload):
-    user_id = request_payload.userId
-    meal_text = request_payload.mealText
-    meal_type = request_payload.mealType
-
-    logging.info(f"Logging meal for user {user_id}: {meal_text} (type: {meal_type})")
-
-    meal_insert = supabase.table("meals").insert({
-        "user_id": user_id,
-        "meal_text": meal_text,
-        "meal_type": meal_type,
-        "meal_time": datetime.datetime.utcnow().isoformat()
-    }).execute()
-
-    if not meal_insert.data:
-            raise Exception("Failed to insert meal")
-
-    logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+            else:
+                self.db.table("food_patterns").insert({
+                    "user_id": user_id,
+                    "food_name": food,
+                    "count": 1,
+                    "total_score": score,
+                    "avg_score": score
+                }).execute()
 
 
-# Save meal to DB and return AI analysis based on meal text
-def save_meal(user_id, meal_text, meal_type) -> str:
-    logging.info(f"Saving meal for user {user_id}: {meal_text} (type: {meal_type})")
+    def add_food_insights(self, user_id, meal_text):
+        logging.info(f"Extracting foods from meal text for food insights: {meal_text}")
 
-    meal_insert = supabase.table("meals").insert({
-        "user_id": user_id,
-        "meal_text": meal_text,
-        "meal_type": meal_type,
-        "meal_time": datetime.datetime.utcnow().isoformat()
-    }).execute()
+        foods = extract_foods(meal_text)
 
-    if not meal_insert.data:
-            raise Exception("Failed to insert meal")
+        good = []
+        bad = []
 
-    meal = meal_insert.data[0]
-    meal_id = meal["id"]
+        for food in foods:
+            res = self.db.table("food_patterns") \
+                .select("avg_score") \
+                .eq("user_id", user_id) \
+                .eq("food_name", food) \
+                .execute()
 
-    logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+            if res.data:
+                score = res.data[0]["avg_score"]
 
-    return meal_id
+                if score <= 1.5:
+                    good.append(food)
+                elif score >= 2:
+                    bad.append(food)
+
+        insights = []
+
+        if good:
+            insights.append(f"These foods work well for you: {', '.join(good)}")
+
+        if bad:
+            insights.append(f"These foods tend to spike you: {', '.join(bad)}")
+
+        logging.info(f"Generated food insights: {insights}")
+
+        return insights
+
+
+    def log_meal(self, request_payload):
+        user_id = request_payload.userId
+        meal_text = request_payload.mealText
+        meal_type = request_payload.mealType
+
+        logging.info(f"Logging meal for user {user_id}: {meal_text} (type: {meal_type})")
+
+        meal_insert = self.db.table("meals").insert({
+            "user_id": user_id,
+            "meal_text": meal_text,
+            "meal_type": meal_type,
+            "meal_time": datetime.datetime.utcnow().isoformat()
+        }).execute()
+
+        if not meal_insert.data:
+                raise Exception("Failed to insert meal")
+
+        logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+
+
+    # Save meal to DB and return AI analysis based on meal text
+    def save_meal(self, user_id, meal_text, meal_type) -> str:
+        logging.info(f"Saving meal for user {user_id}: {meal_text} (type: {meal_type})")
+
+        meal_insert = self.db.table("meals").insert({
+            "user_id": user_id,
+            "meal_text": meal_text,
+            "meal_type": meal_type,
+            "meal_time": datetime.datetime.utcnow().isoformat()
+        }).execute()
+
+        if not meal_insert.data:
+                raise Exception("Failed to insert meal")
+
+        meal = meal_insert.data[0]
+        meal_id = meal["id"]
+
+        logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+
+        return meal_id

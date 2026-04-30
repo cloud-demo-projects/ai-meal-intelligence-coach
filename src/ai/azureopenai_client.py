@@ -2,13 +2,16 @@
 from openai import AzureOpenAI
 import os
 from helpers.utils import safe_parse_ai_output
-from database.meal_repository import save_meal
+from database.meal_repository import MealRepository
 
 client = AzureOpenAI(
     api_key=os.environ["AZURE_OPENAI_API_KEY"],
     api_version=os.environ["AZURE_OPENAI_API_VERSION"],
     azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"]
 )
+
+meal_repo = MealRepository()
+
 
 
 # Save meal payload to DB and generate insights based on AI result
@@ -18,7 +21,7 @@ def analyze_meal(request_payload):
     user_id = request_payload.userId
     meal_text = request_payload.mealText
     meal_type = request_payload.mealType
-    meal_id = save_meal(user_id, meal_text, meal_type)  # Save meal with provided or generated user_id
+    meal_id = meal_repo.save_meal(user_id, meal_text, meal_type)  # Save meal with provided or generated user_id
 
     # AI call to analyze meal
     prompt = f"""
