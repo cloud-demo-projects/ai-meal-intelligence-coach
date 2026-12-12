@@ -258,6 +258,14 @@ The intended response includes:
 
 **Verification** — User and meal history retrieval were verified against live Supabase. Registration and the full meal write workflow still need live end-to-end verification.
 
+### Upload a meal photo
+
+Select a profile, then choose **Tools → Upload Meal Photo** or **Overview → Log a meal → Upload Meal Photo**. Select one still JPEG, PNG or WebP up to 8 MB and 25 megapixels, then choose **Analyze Photo**.
+
+The frontend posts a multipart field named `file` to `POST /api/analyze_photo`. The backend checks the image, corrects orientation, strips metadata and sends a resized JPEG to the configured vision-capable Azure OpenAI deployment. The response includes `mealText` and an estimated `analysis`. The app does not store the image or write a meal during preview.
+
+Review the suggested description and correct the foods and portions. **Save & analyze** submits the reviewed text to the normal meal endpoint for a separate analysis and saves the meal. The final estimates can differ from the preview.
+
 ### Manual glucose readings
 
 Use **Glucose** for standalone readings. To link a measurement, choose a saved meal under **Overview**, then **Glucose readings for this meal**. The browser accepts a decimal point or comma. Changing the entry unit clears the field. The display unit changes how existing values are shown.
@@ -403,7 +411,6 @@ Estimates come from the model. The app has no measured glucose feedback, and dif
 ### Phase 3 — Build the personal coaching experience
 
 - Support importing readings from devices.
-- Support meal image analysis.
 - Introduce personalized goals.
 - Generate daily and weekly summaries.
 - Add conversational coaching.
