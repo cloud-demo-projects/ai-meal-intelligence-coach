@@ -10,11 +10,13 @@ app =func.Blueprint()
 @app.route(route="meals", methods=["POST"], auth_level=func.AuthLevel.FUNCTION)
 def log_meal(req: func.HttpRequest) -> func.HttpResponse:
     try:
-        logging.info(f"Received log meal request: {req.get_body()}")
+        logging.info("Received meal logging request")
+        logging.debug("Meal request body: %r", req.get_body())
 
         request_payload, error = validate_payload(req, MealLog)
 
         if error:
+            logging.warning("Meal logging rejected: invalid payload")
             return func.HttpResponse(
                 json.dumps({"error": error}),
                 status_code=400,
@@ -22,6 +24,7 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
             )
 
         result = process_meal(request_payload)
+        logging.info("Meal processing completed for meal %s", result["mealId"])
 
         return func.HttpResponse(
             json.dumps(result),
@@ -30,8 +33,9 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     except Exception as e:
+        logging.error("Meal processing failed (%s)", type(e).__name__)
         return func.HttpResponse(
-            json.dumps({"error": str(e)}),
+            json.dumps({"error": "Meal processing failed"}),
             status_code=500,
             mimetype="application/json"
         )

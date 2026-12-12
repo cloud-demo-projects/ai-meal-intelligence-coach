@@ -4,7 +4,7 @@ def compute_user_patterns(meals):
 
     if not meals:
         return {
-            "avgImpact": None,
+            "avgImpactScore": None,
             "highImpactCount": 0
         }
 

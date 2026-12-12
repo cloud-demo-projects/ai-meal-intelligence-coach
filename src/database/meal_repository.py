@@ -20,7 +20,8 @@ class MealRepository(BaseRepository):
 
 
     def update_food_patterns(self, user_id, meal_text, analysis):
-        logging.info(f"Updating food patterns for user {user_id} based on meal: {meal_text} with analysis: {analysis}")
+        logging.info("Updating food patterns for user %s based on meal: %r", user_id, meal_text)
+        logging.debug("AI meal analysis for user %s: %s", user_id, analysis)
 
         foods = extract_foods(meal_text)
         score = impact_to_score(analysis.get("glycemicImpact"))
@@ -58,7 +59,7 @@ class MealRepository(BaseRepository):
 
 
     def add_food_insights(self, user_id, meal_text):
-        logging.info(f"Extracting foods from meal text for food insights: {meal_text}")
+        logging.debug("Extracting foods for insights from meal: %r", meal_text)
 
         foods = extract_foods(meal_text)
 
@@ -88,7 +89,8 @@ class MealRepository(BaseRepository):
         if bad:
             insights.append(f"These foods tend to spike you: {', '.join(bad)}")
 
-        logging.info(f"Generated food insights: {insights}")
+        logging.info("Generated %d food insights for user %s", len(insights), user_id)
+        logging.debug("Generated food insights: %s", insights)
 
         return insights
 
@@ -98,7 +100,7 @@ class MealRepository(BaseRepository):
         meal_text = request_payload.mealText
         meal_type = request_payload.mealType
 
-        logging.info(f"Logging meal for user {user_id}: {meal_text} (type: {meal_type})")
+        logging.info("Logging meal for user %s: %r (type: %r)", user_id, meal_text, meal_type)
 
         meal_insert = self.db.table("meals").insert({
             "user_id": user_id,
@@ -110,12 +112,12 @@ class MealRepository(BaseRepository):
         if not meal_insert.data:
                 raise Exception("Failed to insert meal")
 
-        logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+        logging.debug("Saved meal for user %s: %s", user_id, meal_insert.data)
 
 
     # Save meal to DB and return AI analysis based on meal text
     def save_meal(self, user_id, meal_text, meal_type) -> str:
-        logging.info(f"Saving meal for user {user_id}: {meal_text} (type: {meal_type})")
+        logging.info("Saving meal for user %s: %r (type: %r)", user_id, meal_text, meal_type)
 
         meal_insert = self.db.table("meals").insert({
             "user_id": user_id,
@@ -130,6 +132,7 @@ class MealRepository(BaseRepository):
         meal = meal_insert.data[0]
         meal_id = meal["id"]
 
-        logging.info(f"Saved meal for user {user_id}: {meal_insert.data}")
+        logging.info("Saved meal %s for user %s", meal_id, user_id)
+        logging.debug("Saved meal record: %s", meal_insert.data)
 
         return meal_id

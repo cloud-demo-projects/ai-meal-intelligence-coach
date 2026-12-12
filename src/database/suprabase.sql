@@ -8,7 +8,7 @@ create table if not exists users (
   id uuid primary key default gen_random_uuid(),
   email text unique,
   created_at timestamp with time zone default now(),
-  display_name text null,
+  display_name text null
 );
 
 -- =========================

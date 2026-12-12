@@ -4,7 +4,7 @@ meal_repo = MealRepository()
 
 class InsightEngine:
 
-    def generate_personalized_insights(user_id, meal_text, patterns, analysis, meal_type=None):
+    def generate_personalized_insights(self, user_id, meal_text, patterns, analysis, meal_type=None):
 
         insights = []
 
@@ -12,7 +12,7 @@ class InsightEngine:
         impact_map = {"low": 1, "medium": 2, "high": 3}
         current_score = impact_map.get(impact)
 
-        avg = patterns.get("avgImpact")
+        avg = patterns.get("avgImpactScore")
         recent = patterns.get("recentAvgImpact")
         meal_type_avg = patterns.get("mealTypeImpact", {})
 
