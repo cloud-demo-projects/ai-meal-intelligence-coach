@@ -9,15 +9,16 @@ class EmailAlreadyRegistered(Exception):
 
 class UserRepository(BaseRepository):
 
-    # Fetch all users from DB
-    def fetch_all_users(self):
-        logging.info("Fetching users from database")
-
-        response = self.db.table("users") \
-        .select("*") \
-        .order("created_at", desc=True) \
-        .limit(20) \
-        .execute()
+    def fetch_user_page(self, limit=20, offset=0):
+        logging.info("Fetching users from database limit=%d offset=%d", limit, offset)
+        response = (
+            self.db.table("users")
+            .select("id,email,display_name,created_at")
+            .order("created_at", desc=True)
+            .order("id", desc=True)
+            .range(offset, offset + limit - 1)
+            .execute()
+        )
 
         return response.data
 
