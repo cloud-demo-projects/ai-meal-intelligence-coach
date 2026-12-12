@@ -140,7 +140,7 @@ flowchart TD
     AI-->>A: Nutritional analysis + glucose estimate
 
     A->>IE: Combine AI output + user history
-    IE->>DB: Fetch past meals + glucose trends
+    IE->>DB: Fetch past meals and food estimates
     IE-->>A: Personalized insight
 
     A->>DB: Store insights
@@ -251,12 +251,34 @@ The intended response includes:
 | Historical pattern analysis | Implemented | Computes average impact, high-impact count, a three-meal average and meal-type averages from recent history. |
 | Food-level tracking | Implemented | Tracks separate estimates for explicitly named foods. |
 | Personalized coaching | Implemented | Provides a next step, comparison baseline and recent trend based on estimated impact. |
-| Glucose measurements | Schema only | The glucose_readings table exists in the SQL script. |
+| Glucose measurements | Implemented | Manual mg/dL and mmol/L entries, meal links and paginated reading history. |
 | Long-term user intelligence | Planned | No persistent coaching profile yet. |
 | Automated testing | Implemented | Tests cover user and meal endpoints with mocked cloud services. |
 | Frontend | Separate project | This repository contains the backend API. |
 
 **Verification** — User and meal history retrieval were verified against live Supabase. Registration and the full meal write workflow still need live end-to-end verification.
+
+### Manual glucose readings
+
+Use **Glucose** for standalone readings. To link a measurement, choose a saved meal under **Overview**, then **Glucose readings for this meal**. The browser accepts a decimal point or comma. Changing the entry unit clears the field. The display unit changes how existing values are shown.
+
+**Use synthetic test data only.** This demo has a shared profile selector and no user authentication or ownership enforcement for profiles. Meal links are checked against the selected profile. The AI and food scores do not use these readings.
+
+`POST /api/users/{userId}/glucose-readings` saves one reading and returns HTTP 201. Example JSON for a standalone reading follows.
+
+```json
+{
+  "value": 5.5,
+  "unit": "mmol/L",
+  "context": "fasting",
+  "recordedAt": "2026-01-05T08:30:00+01:00"
+}
+```
+
+- Send a positive value with up to two decimals, an explicit unit and a timestamp with a time zone. Future times are rejected.
+- Contexts are `fasting`, `other`, `pre-meal` and `post-meal`. Only the last two allow an optional `mealId` UUID.
+- The database and API return mg/dL. Conversion uses 18 mg/dL per mmol/L, following the [laboratory analysis guidelines](https://pmc.ncbi.nlm.nih.gov/articles/PMC12376302/). The original entry unit is not stored.
+- `GET /api/users/{userId}/glucose-readings?limit=20&offset=0` returns `userId`, `readings` and `hasMore`, newest first. Add `mealId` to filter by a linked meal. The maximum page size is 100.
 
 ### Meal history API
 
@@ -377,11 +399,10 @@ Estimates come from the model. The app has no measured glucose feedback, and dif
 - Link alternate food names to the same history.
 - Introduce confidence scores.
 - Improve historical comparisons.
-- Separate predicted and observed glucose responses.
 
 ### Phase 3 — Build the personal coaching experience
 
-- Integrate measured glucose data.
+- Support importing readings from devices.
 - Support meal image analysis.
 - Introduce personalized goals.
 - Generate daily and weekly summaries.
