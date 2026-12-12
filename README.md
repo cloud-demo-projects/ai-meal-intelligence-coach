@@ -1,439 +1,184 @@
-# demo-ai-meal-intelligence-coach
-AI meal intelligence coach to do-
-- Cognitive Offloading
-- Intelligent Engine
+# Meal Coach · Azure Functions API
 
-AI → Data → Memory → Pattern → Personal Intelligence
+This Python API powers the [Meal Coach React frontend](https://github.com/cloud-demo-projects/demo-agentic-ai-frontend#readme). It stores meal journals in Supabase Postgres, requests nutrition estimates from Azure OpenAI and compares each meal with the selected profile's history.
 
+**[Run locally](#run-locally) · [API reference](#api-reference) · [Technical design](#technical-design) · [Tests](#tests) · [Roadmap](#roadmap)**
 
-Unit Test
---------------
-cd C:\MyData\GithubProjects\demo-ai-meal-intelligence-coach\src
+> **Development demo** — Use an isolated database and synthetic data only. The profile picker allows access to other profiles. The supplied SQL disables row-level security on several tables. Function keys do not establish profile ownership. Keep this environment private.
 
+## Features
+
+- **Meal analysis** — Estimate calories, protein, carbs, fat, fibre and relative glycemic impact for a meal and its named foods. Review coaching and earlier meals by profile.
+- **Photo preview** — Validate a still image, remove metadata and return an editable description and estimates. The preview creates no meal record.
+- **Food patterns** — Track frequency and average estimated impact per ingredient, with separate totals for each profile.
+- **Coaching** — Compare with previous meals, prioritizing the same meal type when there are at least two matching estimates. Generate a next step and save the review.
+- **Glucose journal** — Accept mg/dL or mmol/L, normalize to mg/dL and store timestamps in UTC. Linking a reading to a meal is optional.
+- **Meal suggestions** — Combine a free-text request with up to 30 recent meals and 20 frequent foods. Return the dish, portions, preparation and rationale without saving a meal.
+
+AI scores and suggestions currently exclude measured glucose. The frontend displays linked readings separately.
+
+## Run locally
+
+### 1. Prepare the development environment
+
+Use Python 3.11, Azure Functions Core Tools 4, a Supabase development project and an Azure OpenAI deployment that accepts chat completions with JSON output. Photo analysis also requires image input on that deployment. The example uses PowerShell and Azurite for local Functions storage.
+
+```powershell
+git clone https://github.com/cloud-demo-projects/demo-ai-meal-intelligence-coach.git
+Set-Location demo-ai-meal-intelligence-coach/src
+py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
-python -m unittest discover -s tests -v
-
-
-
-![alt text](<mermaid-diagram (2).png>)
-
-![alt text](<mermaid-diagram (1).png>)
-
-Routes
-  ↓
-Application Layer (use-cases)
-  ↓
-Domain Layer (business logic)
-  ↓
-Infrastructure Layer
-   ├── Repositories (DB)
-   └── AI Providers
-
-
-project/
-│
-├── app.py
-│
-├── routes/                     # HTTP layer (Azure Functions)
-│   └── log_meal.py
-│
-├── application/                # Use-case layer (orchestration entry)
-│   └── process_meal_usecase.py
-│
-├── orchestrators/              # Flow control (optional but powerful)
-│   └── meal_orchestrator.py
-│
-├── domain/                     # PURE business logic (no infra)
-│   ├── models/
-│   │   └── meal.py
-│   │
-│   ├── services/
-│   │   ├── pattern_engine.py
-│   │   └── insight_engine.py
-│   │
-│   └── value_objects/
-│       └── analysis.py
-│
-├── services/                   # Thin coordination layer
-│   ├── meal_service.py
-│   └── food_service.py
-│
-├── infrastructure/             # External dependencies
-│   ├── db/
-│   │   ├── client.py
-│   │   ├── base_repository.py
-│   │   ├── meal_repository.py
-│   │   ├── analysis_repository.py
-│   │   └── food_repository.py
-│   │
-│   └── ai/
-│       ├── base_ai_client.py
-│       ├── client_factory.py
-│       └── azure_openai_client.py
-│
-├── utils/
-│   ├── json_parser.py
-│   └── scoring.py
-│
-└── config/
-    └── settings.py
-
-
-
-
-
-routes (Azure Functions)
-    ↓
-services (business logic)
-    ↓        ↓
-ai_layer     db_layer
-
-
-
-project/
-│
-├── function_app.py
-│
-├── routes/
-│   └── log_meal.py
-│
-├── services/
-│   ├── meal_service.py          ← main orchestration
-│   ├── insight_service.py
-│   ├── pattern_service.py
-│   └── food_service.py
-│
-├── ai/
-│   └── openai_client.py         ← ONLY AI calls
-│
-├── db/
-│   ├── supabase_client.py
-│   ├── meal_repository.py
-│   ├── analysis_repository.py
-│   └── food_repository.py
-│
-├── utils/
-│   ├── json_parser.py
-│   └── scoring.py
-│
-└── models/
-    └── schemas.py
-
-
-flowchart TD
-
-    sequenceDiagram
-    participant U as User
-    participant F as Frontend (Web/App)
-    participant A as Azure Functions (API)
-    participant DB as Azure Cosmos DB
-    participant AI as OpenAI API
-    participant IE as Insight Engine
-
-    U->>F: Enter meal (text/photo)
-    F->>A: POST /log-meal
-
-    A->>DB: Store raw meal log
-    A->>AI: भेज meal (text + image)
-
-    AI-->>A: Nutritional analysis + glucose estimate
-
-    A->>IE: Combine AI output + user history
-    IE->>DB: Fetch past meals and food estimates
-    IE-->>A: Personalized insight
-
-    A->>DB: Store insights
-
-    A-->>F: Return feedback
-    F-->>U: Show glucose prediction + suggestions
-
-
-
-
-
-
-sequenceDiagram
-    participant U as User
-    participant API as Azure Function
-    participant AI as Azure OpenAI
-    participant DB as Cosmos DB
-    participant MEM as Memory Engine
-
-    U->>API: Log meal
-    API->>AI: Analyze meal
-    AI-->>API: Meal JSON
-
-    API->>DB: Fetch user memory
-    API->>MEM: Combine memory + meal
-    MEM-->>API: Personalized insights
-
-    API->>DB: Save meal + update memory
-    API-->>U: Personalized response
-    E --> F
-    F --> A
-
-    B --> I
-
-
-
-
-
-# Project Review — AI Meal Intelligence Coach
-
-## 1. Executive summary
-
-This project is an AI-powered metabolic health coaching backend designed to turn natural-language meal descriptions into nutritional analysis, historical patterns, and personalized recommendations.
-
-The core vision is compelling:
-
-**AI → Data → Memory → Patterns → Personal Intelligence**
-
-The project is currently at the **early MVP stage**. The foundational architecture and core business logic are in place, and the full meal workflow still needs live verification.
-
-## 2. Technology stack
-
-| Component | Technology |
-|---|---|
-| Backend | Python |
-| API hosting | Azure Functions |
-| AI engine | Azure OpenAI |
-| Database | Supabase / PostgreSQL |
-| Data validation | Pydantic |
-| Architecture | Layered architecture |
-| Frontend | Separate project |
-
-## 3. How it works
-
-```mermaid
-flowchart TD
-    A[User logs a meal] --> B[Azure Functions API]
-    B --> C[Validate payload]
-    C --> D[Save meal to Supabase]
-    D --> E[Azure OpenAI analysis]
-    E -->|Unavailable| L[Return saved meal without analysis]
-    E -->|Valid| G[Store nutritional analysis]
-    G --> H[Retrieve current and prior meals]
-    H --> I[Compute user patterns]
-    I --> F[Read prior food estimates and update patterns]
-    F --> J[Generate personalized insights]
-    J --> K[Return coaching response]
+python -m pip install -r requirements.txt
 ```
 
-For example, a user could submit:
+On macOS or Linux, use `python3.11 -m venv .venv` and `source .venv/bin/activate` instead. Run all remaining Python and Functions commands from **`src/`**, which contains [host.json](src/host.json) and [function_app.py](src/function_app.py).
+
+### 2. Initialize the database
+
+Open the SQL editor in a fresh Supabase development project. Review and run [src/database/suprabase.sql](src/database/suprabase.sql). The filename is spelled `suprabase.sql` in this repository. It creates the tables and indexes used by the API.
+
+The script is a development bootstrap. Review its final `disable row level security` statements before running it. Do not apply it to a shared or production database. Existing tables may need separate migrations because `create table if not exists` leaves their columns unchanged.
+
+### 3. Configure local settings
+
+Create `src/local.settings.json` if it does not exist. Replace the placeholders with settings from your own projects. Keep the file out of Git and leave existing credentials intact when updating an installation.
 
 ```json
 {
-  "userId": "user-123",
-  "mealText": "Rice with chicken and vegetables",
-  "mealType": "lunch"
-}
-```
-
-The intended response includes:
-
-- Estimated macronutrients
-- Estimated glycemic impact
-- Predicted glucose spike
-- Dietary suggestions
-- Historical meal patterns
-- Personalized coaching insights
-
-## 4. Feature completeness
-
-| Feature | Status | Current behavior |
-|---|---|---|
-| User registration | Implemented | POST /api/users creates a user record and handles duplicate emails. |
-| Retrieve users | Implemented | GET /api/users defaults to 20 results. Supports limit, offset and all=true. |
-| Meal logging | Implemented | POST /api/meals saves the meal first. Check status for completed, analysis_unavailable or processing_incomplete. |
-| AI nutritional analysis | Implemented | Azure OpenAI estimates macros and glycemic impact from meal text. |
-| Persistent meal history | Implemented | GET /api/users/{userId}/meals restores saved meals and available analysis, food estimates and coaching. |
-| Historical pattern analysis | Implemented | Computes average impact, high-impact count, a three-meal average and meal-type averages from recent history. |
-| Food-level tracking | Implemented | Tracks separate estimates for explicitly named foods. |
-| Personalized coaching | Implemented | Provides a next step, comparison baseline and recent trend based on estimated impact. |
-| Glucose measurements | Implemented | Manual mg/dL and mmol/L entries, meal links and paginated reading history. |
-| Long-term user intelligence | Planned | No persistent coaching profile yet. |
-| Automated testing | Implemented | Tests cover user and meal endpoints with mocked cloud services. |
-| Frontend | Separate project | This repository contains the backend API. |
-
-**Verification** — User and meal history retrieval were verified against live Supabase. Registration and the full meal write workflow still need live end-to-end verification.
-
-### Upload a meal photo
-
-Select a profile, then choose **Tools → Upload Meal Photo** or **Overview → Log a meal → Upload Meal Photo**. Select one still JPEG, PNG or WebP up to 8 MB and 25 megapixels, then choose **Analyze Photo**.
-
-The frontend posts a multipart field named `file` to `POST /api/analyze_photo`. The backend checks the image, corrects orientation, strips metadata and sends a resized JPEG to the configured vision-capable Azure OpenAI deployment. The response includes `mealText` and an estimated `analysis`. The app does not store the image or write a meal during preview.
-
-Review the suggested description and correct the foods and portions. **Save & analyze** submits the reviewed text to the normal meal endpoint for a separate analysis and saves the meal. The final estimates can differ from the preview.
-
-### Manual glucose readings
-
-Use **Glucose** for standalone readings. To link a measurement, choose a saved meal under **Overview**, then **Glucose readings for this meal**. The browser accepts a decimal point or comma. Changing the entry unit clears the field. The display unit changes how existing values are shown.
-
-**Use synthetic test data only.** This demo has a shared profile selector and no user authentication or ownership enforcement for profiles. Meal links are checked against the selected profile. The AI and food scores do not use these readings.
-
-`POST /api/users/{userId}/glucose-readings` saves one reading and returns HTTP 201. Example JSON for a standalone reading follows.
-
-```json
-{
-  "value": 5.5,
-  "unit": "mmol/L",
-  "context": "fasting",
-  "recordedAt": "2026-01-05T08:30:00+01:00"
-}
-```
-
-- Send a positive value with up to two decimals, an explicit unit and a timestamp with a time zone. Future times are rejected.
-- Contexts are `fasting`, `other`, `pre-meal` and `post-meal`. Only the last two allow an optional `mealId` UUID.
-- The database and API return mg/dL. Conversion uses 18 mg/dL per mmol/L, following the [laboratory analysis guidelines](https://pmc.ncbi.nlm.nih.gov/articles/PMC12376302/). The original entry unit is not stored.
-- `GET /api/users/{userId}/glucose-readings?limit=20&offset=0` returns `userId`, `readings` and `hasMore`, newest first. Add `mealId` to filter by a linked meal. The maximum page size is 100.
-
-### Meal history API
-
-`GET /api/users/{userId}/meals?limit=20&offset=0` takes a user UUID and returns `{"meals": [...], "hasMore": true}`. Results are sorted by meal time and ID, newest first. The default page size is 20 and the maximum is 100. Advance the offset by the number of rows received. An empty history returns an empty list and `hasMore: false`.
-
-Each entry includes `mealId`, `userId`, `meal`, `mealType`, `timestamp`, `analysis`, `patterns`, `coaching`, `insights` and `status`. On reads, status describes whether stored analysis is available. Meals without analysis still appear. Older reviews may lack per-food estimates and coaching. History reads never call the AI or update food scores.
-
-This demo uses Azure Functions key access. The profile selector does not verify ownership. Add user authentication and enforce ownership before sharing real meal history across users.
-
-### Personalized coaching API
-
-`POST /api/meals` returns a new top-level `coaching` object alongside the existing `insights` array. The request is unchanged. For example, a lunch with a lower estimated impact than the previous two lunches could return this excerpt.
-
-```json
-{
-  "coaching": {
-    "reason": "Estimated impact is 1/3. Your previous 2 lunch entries averaged 2.5/3.",
-    "nextStep": "Note what was different about this lunch so you can repeat it if you liked it.",
-    "currentScore": 1,
-    "baseline": {"mealType": "lunch", "count": 2, "average": 2.5, "comparison": "lower"},
-    "trend": null,
-    "disclaimer": "AI estimates use a 1–3 scale. No glucose measurements are used."
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "SUPABASE_URL": "https://YOUR_PROJECT.supabase.co",
+    "SUPABASE_KEY": "YOUR_SERVER_SIDE_SUPABASE_KEY",
+    "AZURE_OPENAI_ENDPOINT": "https://YOUR_RESOURCE.openai.azure.com/",
+    "AZURE_OPENAI_API_KEY": "YOUR_AZURE_OPENAI_KEY",
+    "AZURE_OPENAI_API_VERSION": "YOUR_SUPPORTED_API_VERSION",
+    "AZURE_OPENAI_DEPLOYMENT": "YOUR_DEPLOYMENT_NAME"
   }
 }
 ```
 
-- Show `reason`, `nextStep` and `disclaimer` as plain text. Hide the coaching panel when `coaching` is null. A saved meal can have unavailable analysis or incomplete processing.
-- The baseline excludes the current meal. It uses matching meal types when at least two are scored among the previous ten entries. Otherwise it uses all scored entries in that window and returns a null `mealType`. With no history, `count` is zero and `average` and `comparison` are null. Otherwise comparisons are `higher`, `lower` or `similar`.
-- With six scored prior meals, `trend` contains `recentAverage`, `earlierAverage` and `direction` (`up`, `down` or `steady`). Each average covers three separate meals across all meal types. Hide the trend when null.
-- New reviews store the coaching, patterns, food estimates and insights as versioned JSON in the existing `insights.insight_text` column with `insight_type=meal_review_v1`. A failed review write returns `processing_incomplete` with `issue=review_storage`. No database migration is required for the supplied schema.
+Use the Azure deployment name configured on your resource. The database client and Azure client are initialized when Functions loads the application. Missing settings can prevent route discovery, even for requests that do not use AI.
 
-## 5. Architecture review
+### 4. Start and verify the API
 
-The current structure is reasonably well organized.
+With `UseDevelopmentStorage=true`, start Azurite in a separate terminal, for example with `npx --yes azurite --location .azurite` from a temporary directory. Alternatively, supply your own development storage connection string.
 
-```text
-src/
-├── ai/             AI clients and provider abstractions
-├── database/       Repositories and database schema
-├── helpers/        Pattern and insight engines
-├── models/         Pydantic data models
-├── routes/         HTTP endpoints
-├── services/       Business orchestration
-└── function_app.py Application entry point
+Start the Functions host in the activated Python terminal.
+
+```powershell
+func start
 ```
 
-### What is good
+In another terminal, confirm the profile endpoint returns HTTP 200 and a JSON array. An empty array is expected for a fresh database.
 
-- Clear separation between routes, services, and repositories.
-- AI output validation using Pydantic.
-- Meal persistence before AI processing.
-- Database schema designed for future personalization.
-- Combination of generative AI and deterministic business rules.
-- Initial support for interchangeable AI providers.
-
-### What needs improvement
-
-- Multiple Azure OpenAI client implementations exist.
-- Repository abstractions are inconsistently applied.
-- The README describes a more advanced architecture than the current implementation.
-- Business logic is distributed across helpers, repositories, and services.
-
-## 6. Critical issues identified
-
-| Priority | Issue | Impact |
-|---|---|---|
-| 🔴 High | No application-level user identity verification | Potential unauthorized access to user data |
-| 🟠 High | Raw request bodies and health-related data are logged | Privacy concerns |
-| 🟠 High | Meal processing involves multiple independent database writes | Partial records and duplicate submissions are possible |
-
-Registration serialization, empty user lists, insight method binding and pattern field mismatches are covered by the updated implementation.
-
-## 7. AI and personalization maturity
-
-The most interesting part of this project is its progression toward personal intelligence.
-
-| Intelligence level | Capability | Current state |
-|---|---|---|
-| Level 1 | Understand individual meals | Implemented |
-| Level 2 | Remember historical meals | Implemented |
-| Level 3 | Identify recurring patterns | Basic |
-| Level 4 | Generate personalized recommendations | Implemented using estimated impact |
-| Level 5 | Learn from actual physiological responses | Planned |
-| Level 6 | Proactive adaptive coaching | Future opportunity |
-
-### Food-level tracking
-
-The **Foods** dashboard calls `GET /api/users/{userId}/food-patterns`. The response contains `userId` and a `foods` array sorted by descending `mealCount`, then by `name`. Each item also includes `averageImpact` on the 1–3 scale and `lastUpdated`, the time the aggregate was updated. Profiles without valid individual estimates return an empty array.
-
-The dashboard searches and sorts this list locally. **Repeated foods only** shows items scored in at least two meals. Counts refer to meals with an individual score for that food, not servings or measured glucose events.
-
-POST /api/meals returns individual estimates in `analysis.foods`. For example, a meal containing brown rice and chicken could include this array.
-
-```json
-[
-  {"name": "brown rice", "glycemicImpact": "medium"},
-  {"name": "chicken", "glycemicImpact": "low"}
-]
+```powershell
+(Invoke-WebRequest -Uri 'http://localhost:7071/api/users?limit=1').Content
 ```
 
-The app matches names against the submitted text, normalizes case and spacing, and counts each food once per meal. Low, medium and high estimates score 1, 2 and 3. Missing, unknown or conflicting ratings add no score. The app shows a historical food average after two prior scored meals containing that food.
+Then [start the React frontend](https://github.com/cloud-demo-projects/demo-agentic-ai-frontend#run-locally) on port 3000. Its development proxy forwards `/api` to port 7071.
 
-The existing `food_patterns` table needs no migration. New rows use stable UUIDs derived from the user ID and normalized food name. Older rows with random IDs remain in the table and are excluded from new estimates. A direct table query can therefore show both versions of a food.
+## API reference
 
-Estimates come from the model. The app has no measured glucose feedback, and different names for the same food can produce separate histories.
+Paths below are relative to `http://localhost:7071/api`. Replace `{userId}` with the UUID returned in the profile list. Send JSON unless the endpoint specifies multipart form data.
 
-## 8. Recommended roadmap
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/users` | List profiles with `limit` and `offset`, or use `?all=true` alone. |
+| POST | `/users` | Create a profile with `email` and optional `displayName`. Fetch the list to find its ID. |
+| POST | `/meals` | Save `userId`, `mealText` and optional `mealType`, then run analysis and coaching. |
+| GET | `/users/{userId}/meals` | Read paginated history, newest first, including analysis and saved reviews. |
+| POST | `/analyze_photo` | Send one multipart `file`, JPEG, PNG or WebP, up to 8 MiB and 25 megapixels. |
+| GET | `/users/{userId}/food-patterns` | Return food names, meal counts, average impact and update times. |
+| GET | `/users/{userId}/glucose-readings` | Page through measurements. Filter by `mealId` to view one meal. |
+| POST | `/users/{userId}/glucose-readings` | Save `value`, `unit`, `recordedAt`, `context` and optional `mealId`. |
+| POST | `/users/{userId}/meal-suggestions` | Send `request` with 1–500 characters. An empty journal is supported. |
 
-### Phase 1 — Stabilize the MVP
+Paged routes default to `limit=20&offset=0` and accept up to 100 records per page. Meal and glucose history include `hasMore`. Glucose timestamps require a timezone and cannot be in the future. Valid contexts are `fasting`, `pre-meal`, `post-meal` and `other`. Only before/after readings can link to a meal belonging to the same profile.
 
-- Add live integration tests for registration and meal processing.
-- Improve error handling.
-- Implement user authentication and authorization.
-- Consolidate AI clients.
+### Try a suggestion
 
-### Phase 2 — Strengthen intelligence
+After creating a synthetic profile in the UI, run the following in PowerShell. This makes a live Azure OpenAI request and may incur charges.
 
-- Link alternate food names to the same history.
-- Introduce confidence scores.
-- Improve historical comparisons.
+```powershell
+$base = 'http://localhost:7071/api'
+$profiles = Invoke-RestMethod -Uri "$base/users?all=true"
+$demo = $profiles | Where-Object { $_.email -eq 'demo@example.com' }
+if (-not $demo) { throw 'Create demo@example.com in the UI first.' }
+$body = @{ request = 'Suggest a low-carb lunch rich in protein' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/users/$($demo.id)/meal-suggestions" -ContentType 'application/json' -Body $body
+```
 
-### Phase 3 — Build the personal coaching experience
+## Technical design
 
-- Support importing readings from devices.
-- Introduce personalized goals.
-- Generate daily and weekly summaries.
-- Add conversational coaching.
-- Build a mobile or web interface.
+```mermaid
+sequenceDiagram
+    participant UI as React app
+    participant API as Azure Functions
+    participant DB as Supabase Postgres
+    participant AI as Azure OpenAI
+    UI->>API: POST /api/meals
+    API->>DB: Save the meal first
+    API->>AI: Request structured nutrition estimates
+    AI-->>API: JSON response
+    API->>API: Validate fields and named foods
+    alt Valid analysis
+        API->>DB: Save analysis and read recent meals
+        API->>DB: Update ingredient totals
+        API->>API: Compare with previous meals
+        API->>DB: Save review snapshot
+    else Analysis unavailable
+        API-->>UI: Saved meal ID and analysis_unavailable
+    end
+    opt Analysis available
+        API-->>UI: completed or processing_incomplete
+    end
+```
 
-## 9. Original assessment before the fixes
+| Layer | Implementation |
+| --- | --- |
+| HTTP | [function_app.py](src/function_app.py) registers [route blueprints](src/routes/) for profiles, meals, photos and glucose. Routes declare Function-level authorization. |
+| Orchestration | [meal_service.py](src/services/meal_service.py) coordinates persistence, history reconstruction, analysis and suggestion context. |
+| Model integration | [azureopenai_client.py](src/ai/azureopenai_client.py) calls Azure OpenAI. [meal_prompt.py](src/ai/meal_prompt.py) defines text and image analysis instructions. |
+| Validation | [Pydantic models](src/models/) validate estimates, requests and readings. [utils.py](src/helpers/utils.py) filters ingredient names against the submitted description. |
+| Coaching | [pattern_engine.py](src/helpers/pattern_engine.py) summarizes scores. [insight_engine.py](src/helpers/insight_engine.py) compares prior meals and generates coaching. |
+| Storage | [Repositories](src/database/) use the Supabase client. Meal descriptions, analyses, review snapshots, ingredient totals and manual glucose readings are stored separately. |
 
-| Category | Assessment |
-|---|---|
-| Product vision | 9/10 |
-| Architecture | 7/10 |
-| Code organization | 7/10 |
-| AI integration | 7/10 |
-| Personalization | 4/10 |
-| Reliability | 3/10 |
-| Security and privacy | 3/10 |
-| Testing | 1/10 |
-| Production readiness | 3/10 |
+### Scores and historical data
 
-*These are qualitative engineering assessments based on the repository review.*
+New meal and food estimates use **1–3 low, 4–7 medium and 8–10 high**. The API returns `impactScore` and `glycemicImpact`. The existing `meal_analysis.glycemic_impact` text column stores the numeric score or a legacy label. Older labels contribute their band midpoints (2, 5.5, 9) to comparisons.
 
-## 10. Final verdict
+The food repository keeps new totals under versioned ingredient IDs. It converts earlier totals and weights both versions by count when reading them. The `insights` review snapshot retains calories, fibre, individual food estimates and coaching. Historical entries can lack these fields.
 
-**A promising AI-powered health coaching prototype with a strong architectural foundation and significant potential for personalization.**
+### Failure handling
 
-The project's biggest differentiator is its ambition to accumulate personal intelligence over time. I would prioritize making the existing end-to-end workflow reliable before introducing additional AI capabilities.
+A successful meal insert can outlive an AI or database failure. Inspect the response `status` before retrying.
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The meal, analysis and review workflow finished. |
+| `analysis_unavailable` | The meal was saved, but AI analysis failed or could not be validated. |
+| `processing_incomplete` | The meal was saved and analysis was generated. Check `issue` for the failed follow-up step. |
+
+All three statuses represent a saved meal. Reposting can create duplicates. If the response was lost, check history first. For startup failures, confirm the working directory, active virtual environment, local settings and storage configuration. For AI failures, check the deployment name, API version and supported inputs.
+
+## Tests
+
+Run the suite from `src/` in the activated environment.
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The tests use mocked cloud clients. They cover profile handling, meal persistence, coaching, historical scores, photos, glucose validation and meal suggestions. The HTTP check and suggestion example above exercise live dependencies separately.
+
+## Roadmap
+
+Proposed work, in priority order. These features are not included in the current MVP.
+
+1. **Access and privacy** — Authenticate users, authorize each profile operation, enforce row-level policies, remove sensitive request logging and support account deletion.
+2. **Data corrections** — Edit and delete meals and readings, recompute affected food patterns and prevent duplicate submissions.
+3. **Personalized requests** — Save dietary goals, preferences, allergies and exclusions. Allow opt-in use of relevant linked glucose observations with timing and uncertainty.
+4. **Reliability** — Add live integration tests, evaluate scoring consistency and report uncertainty in estimates.
+5. **Longer-term coaching** — Generate weekly summaries, collect feedback on suggestions and explore importing device readings.
