@@ -1,38 +1,27 @@
+from collections import defaultdict
+from statistics import mean
+
+from helpers.utils import impact_to_score
 
 
 def compute_user_patterns(meals):
-
-    if not meals:
-        return {
-            "avgImpactScore": None,
-            "highImpactCount": 0
-        }
-
-    total = 0
-    count = 0
-    high_count = 0
-
+    """Meals arrive newest first. Ignore missing and unrecognized estimates."""
+    scores = []
+    by_type = defaultdict(list)
     for meal in meals:
-        analysis_list = meal.get("meal_analysis", [])
-        if not analysis_list:
+        analyses = meal.get("meal_analysis")
+        if not analyses:
             continue
-
-        impact = analysis_list[0].get("glycemic_impact")
-
-        if impact:
-            count += 1
-
-            if impact == "high":
-                total += 3
-                high_count += 1
-            elif impact == "medium":
-                total += 2
-            else:
-                total += 1
-
-    avg = round(total / count, 2) if count > 0 else None
+        score = impact_to_score(analyses[0].get("glycemic_impact"))
+        if score is None:
+            continue
+        scores.append(score)
+        if meal.get("meal_type"):
+            by_type[meal["meal_type"].strip().lower()].append(score)
 
     return {
-        "avgImpactScore": avg,
-        "highImpactCount": high_count
+        "avgImpactScore": round(mean(scores), 2) if scores else None,
+        "highImpactCount": scores.count(3),
+        "recentAvgImpact": round(mean(scores[:3]), 2) if len(scores) >= 3 else None,
+        "mealTypeImpact": {key: round(mean(values), 2) for key, values in by_type.items()},
     }

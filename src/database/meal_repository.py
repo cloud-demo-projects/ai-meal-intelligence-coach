@@ -26,6 +26,9 @@ class MealRepository(BaseRepository):
         foods = extract_foods(meal_text)
         score = impact_to_score(analysis.get("glycemicImpact"))
 
+        if score is None:
+            return
+
         for food in foods:
 
             # check if food already exists
@@ -84,10 +87,10 @@ class MealRepository(BaseRepository):
         insights = []
 
         if good:
-            insights.append(f"These foods work well for you: {', '.join(good)}")
+            insights.append(f"Previous meals with these foods had lower estimated impact: {', '.join(good)}")
 
         if bad:
-            insights.append(f"These foods tend to spike you: {', '.join(bad)}")
+            insights.append(f"Previous meals with these foods had moderate or higher estimated impact: {', '.join(bad)}")
 
         logging.info("Generated %d food insights for user %s", len(insights), user_id)
         logging.debug("Generated food insights: %s", insights)
@@ -96,7 +99,7 @@ class MealRepository(BaseRepository):
 
 
     def log_meal(self, request_payload):
-        user_id = request_payload.userId
+        user_id = str(request_payload.userId)
         meal_text = request_payload.mealText
         meal_type = request_payload.mealType
 

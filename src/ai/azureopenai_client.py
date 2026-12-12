@@ -2,7 +2,7 @@
 from openai import AzureOpenAI
 import os
 from helpers.utils import safe_parse_ai_output
-from database.meal_repository import MealRepository
+
 
 client = AzureOpenAI(
     api_key=os.environ["AZURE_OPENAI_API_KEY"],
@@ -10,20 +10,7 @@ client = AzureOpenAI(
     azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"]
 )
 
-meal_repo = MealRepository()
-
-
-
-# Save meal payload to DB and generate insights based on AI result
 def analyze_meal(request_payload):
-
-    # Database call to save meal - we want to have the meal saved regardless of AI result to ensure we have a record of what the user logged
-    user_id = request_payload.userId
-    meal_text = request_payload.mealText
-    meal_type = request_payload.mealType
-    meal_id = meal_repo.save_meal(user_id, meal_text, meal_type)  # Save meal with provided or generated user_id
-
-    # AI call to analyze meal
     prompt = f"""
     You are a metabolic health AI.
 
@@ -56,6 +43,6 @@ def analyze_meal(request_payload):
         temperature=0.3
     )
 
-    raw = response.choices[0].message.content
+    raw = response.choices[0].message.content if response.choices else None
 
-    return safe_parse_ai_output(raw), meal_id
+    return safe_parse_ai_output(raw)

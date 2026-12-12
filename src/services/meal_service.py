@@ -1,4 +1,10 @@
 import datetime
+import logging
+
+import httpx
+from openai import OpenAIError
+from postgrest.exceptions import APIError
+
 from ai.azureopenai_client import analyze_meal
 from helpers.pattern_engine import compute_user_patterns
 from helpers.insight_engine import InsightEngine
@@ -7,39 +13,47 @@ from database.analysis_repository import AnalysisRepository
 
 meal_repo = MealRepository()
 analysis_repo = AnalysisRepository()
-insight_repo = InsightEngine()
+insight_engine = InsightEngine()
+
 
 def process_meal(request_payload):
-
-    # Persist meal prompt and call AI
-    ai_meal_analysis, database_meal_id = analyze_meal(request_payload)
-
-    # After analysis and insights are generated, update food patterns with new meal data to ensure patterns evolve with each meal logged
-    meal_repo.update_food_patterns(request_payload.userId, request_payload.mealText, ai_meal_analysis)
-
-    # Insight logic
-    analysis_repo.generate_insights(ai_meal_analysis, database_meal_id)
-
-    # Fetch User History
-    # for pattern analysis - this can be used to identify trends in the user's meals and how they relate to the AI's analysis, allowing for more personalized insights and recommendations over time.
-    history = meal_repo.get_recent_meals(request_payload.userId, limit=10) # Fetch recent meals for pattern analysis - adjust limit as needed
-
-    # Compute User patterns
-    # based on history and current meal - this can help identify trends in the user's meals and how they relate to the AI's analysis, allowing for more personalized insights and recommendations over time.
-    patterns = compute_user_patterns(history) # Compute patterns based on recent meal history - this can include average glycemic impact, common meal types, etc.
-
-    # Personalized Insight Generation 
-    # this can provide more tailored feedback to the user based on their unique meal patterns and how the current meal fits into those patterns.
-    insights = insight_repo.generate_personalized_insights(request_payload.userId, request_payload.mealText, patterns, ai_meal_analysis, request_payload.mealType) # Generate personalized insights based on patterns and current meal analysis - this can provide more tailored feedback to the user
-
-    response = {
-        "mealId": database_meal_id,
-        "userId": request_payload.userId,
-        "meal": request_payload.mealText,
-        "analysis": ai_meal_analysis,
-        "patterns": patterns,
-        "insights": insights,
-        "timestamp": datetime.datetime.utcnow().isoformat()
+    user_id = str(request_payload.userId)
+    text = request_payload.mealText
+    meal_type = request_payload.mealType
+    meal_id = meal_repo.save_meal(user_id, text, meal_type)
+    result = {
+        "mealId": meal_id,
+        "userId": user_id,
+        "meal": text,
+        "analysis": None,
+        "patterns": None,
+        "insights": [],
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
-    return response
+    try:
+        analysis = analyze_meal(request_payload)
+    except (OpenAIError, httpx.TransportError) as exc:
+        logging.warning("AI request failed for meal %s (%s)", meal_id, type(exc).__name__)
+        analysis = None
+
+    if not analysis or "error" in analysis:
+        logging.warning("Meal %s saved without valid analysis", meal_id)
+        return {**result, "status": "analysis_unavailable"}
+
+    result["analysis"] = analysis
+    try:
+        analysis_repo.generate_insights(analysis, meal_id)
+        history = meal_repo.get_recent_meals(user_id, limit=11)
+        previous = [meal for meal in history if meal.get("id") != meal_id][:10]
+        result["patterns"] = compute_user_patterns(history[:10])
+        # Compare with prior meals before adding this meal to food scores.
+        result["insights"] = insight_engine.generate_personalized_insights(
+            user_id, text, compute_user_patterns(previous), analysis, meal_type
+        )
+        meal_repo.update_food_patterns(user_id, text, analysis)
+    except (APIError, httpx.TransportError) as exc:
+        logging.error("Meal %s saved but processing incomplete (%s)", meal_id, type(exc).__name__)
+        return {**result, "status": "processing_incomplete"}
+
+    return {**result, "status": "completed"}

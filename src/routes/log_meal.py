@@ -1,6 +1,8 @@
 import azure.functions as func
 import logging
 import json
+import httpx
+from postgrest.exceptions import APIError
 from models.payload import MealLog
 from services.meal_service import process_meal
 from helpers.utils import validate_payload
@@ -24,7 +26,7 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
             )
 
         result = process_meal(request_payload)
-        logging.info("Meal processing completed for meal %s", result["mealId"])
+        logging.info("Meal processing %s for meal %s", result["status"], result["mealId"])
 
         return func.HttpResponse(
             json.dumps(result),
@@ -32,6 +34,18 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json"
         )
 
+    except (APIError, httpx.TransportError) as exc:
+        code = str(getattr(exc, "code", ""))
+        logging.error("Meal insert failed for user %s (%s, code=%s)",
+                      request_payload.userId, type(exc).__name__, code)
+        if code == "23503":
+            status, message = 404, "User not found"
+        elif isinstance(exc, httpx.TransportError) or (len(code) == 3 and code.startswith("5")):
+            status, message = 503, "Meal storage temporarily unavailable"
+        else:
+            status, message = 500, "Meal storage failed"
+        return func.HttpResponse(json.dumps({"error": message}), status_code=status,
+                                 mimetype="application/json")
     except Exception as e:
         logging.error("Meal processing failed (%s)", type(e).__name__)
         return func.HttpResponse(

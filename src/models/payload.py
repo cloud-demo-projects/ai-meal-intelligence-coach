@@ -1,5 +1,6 @@
-from pydantic import BaseModel
-from typing import List
+from pydantic import BaseModel, ConfigDict, Field
+from typing import List, Literal
+from uuid import UUID
 
 class Macros(BaseModel):
     protein: str
@@ -8,14 +9,15 @@ class Macros(BaseModel):
 
 class MealAnalysis(BaseModel):
     macros: Macros
-    glycemicImpact: str
+    glycemicImpact: Literal["low", "medium", "high"]
     predictedSpike: str
     suggestions: List[str]
 
 class MealLog(BaseModel):
-    userId: str
-    mealText: str
-    mealType: str = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+    userId: UUID
+    mealText: str = Field(min_length=1)
+    mealType: str | None = None
 
 class User(BaseModel):
     email: str

@@ -1,80 +1,31 @@
 from database.meal_repository import MealRepository
+from helpers.utils import impact_to_score
 
 meal_repo = MealRepository()
 
-class InsightEngine:
 
+class InsightEngine:
     def generate_personalized_insights(self, user_id, meal_text, patterns, analysis, meal_type=None):
+        score = impact_to_score(analysis.get("glycemicImpact"))
+        if score is None:
+            return []
 
         insights = []
-
-        impact = analysis.get("glycemicImpact")
-        impact_map = {"low": 1, "medium": 2, "high": 3}
-        current_score = impact_map.get(impact)
-
         avg = patterns.get("avgImpactScore")
         recent = patterns.get("recentAvgImpact")
-        meal_type_avg = patterns.get("mealTypeImpact", {})
+        category = (meal_type or "").strip().lower()
+        typical = patterns.get("mealTypeImpact", {}).get(category)
 
-        # =========================
-        # 1. Relative performance vs baseline
-        # =========================
-        if avg and current_score:
-            if current_score > avg:
-                insights.append("This meal is worse than your usual glucose response.")
-
-            elif current_score < avg:
-                insights.append("This meal performs better than your average—good choice.")
-
-        # =========================
-        # 2. Trend awareness (last 3 meals)
-        # =========================
-        if recent and current_score:
-            if recent > avg:
-                insights.append("Your recent meals have been spiking more than usual.")
-
-            if current_score < recent:
-                insights.append("This meal helps stabilize your recent spike trend.")
-
-        # =========================
-        # 3. Meal-type intelligence
-        # =========================
-        if meal_type and meal_type in meal_type_avg:
-            mt_avg = meal_type_avg[meal_type]
-
-            if current_score > mt_avg:
-                insights.append(f"This {meal_type} is worse than your usual {meal_type} pattern.")
-
-            elif current_score < mt_avg:
-                insights.append(f"This is one of your better {meal_type} choices.")
-
-        # =========================
-        # 4. Risk detection
-        # =========================
-        if current_score == 3:
-            insights.append("High spike risk. Consider adding fiber or reducing carbs.")
-
-        elif current_score == 1:
-            insights.append("Low spike meal. Supports stable glucose.")
-
-        # =========================
-        # 5. Behavioral pattern hint
-        # =========================
-        if avg and avg >= 2.3:
-            insights.append("You seem generally spike-prone. Focus on consistent low-impact meals.")
-
-        # =========================
-        # 6. Fallback
-        # =========================
+        if avg and score != avg:
+            direction = "higher" if score > avg else "lower"
+            insights.append(f"Estimated impact is {direction} than your previous meal average.")
+        if recent and avg and recent > avg:
+            insights.append("Your last three analyzed meals averaged a higher estimated impact than usual.")
+        if typical and score != typical:
+            direction = "higher" if score > typical else "lower"
+            insights.append(f"Estimated impact is {direction} than your {category} average.")
         if not insights:
-            insights.append("Meal is consistent with your metabolic pattern.")
+            insights.append(f"Estimated glycemic impact: {analysis['glycemicImpact']}.")
 
-        # =========================
-        # 🔥 NEW: Food intelligence layer
-        # =========================
-        food_insights = meal_repo.add_food_insights(user_id, meal_text)
-
-        insights.extend(food_insights)
-
+        insights.extend(meal_repo.add_food_insights(user_id, meal_text))
         return insights
-

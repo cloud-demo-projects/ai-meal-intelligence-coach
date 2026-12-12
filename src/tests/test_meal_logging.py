@@ -8,39 +8,112 @@ from database.database_client import DatabaseClient
 
 
 class MealLoggingTests(unittest.TestCase):
-    def test_meal_logs_retain_context_and_debug_analysis(self):
-        with patch.object(DatabaseClient, "get_client") as database, patch.dict(
-            os.environ, AZURE_OPENAI_API_KEY="test", AZURE_OPENAI_API_VERSION="test",
-            AZURE_OPENAI_ENDPOINT="https://example.com", AZURE_OPENAI_DEPLOYMENT="test"
-        ), patch("openai.AzureOpenAI") as ai:
-            from routes.log_meal import log_meal
+    def setUp(self):
+        database = self.enterContext(patch.object(DatabaseClient, "get_client"))
+        self.enterContext(patch.dict(os.environ, AZURE_OPENAI_API_KEY="test",
+            AZURE_OPENAI_API_VERSION="test", AZURE_OPENAI_ENDPOINT="https://example.com",
+            AZURE_OPENAI_DEPLOYMENT="test"))
+        ai = self.enterContext(patch("openai.AzureOpenAI"))
+        from services import meal_service
+        from helpers import insight_engine
+        from ai import azureopenai_client
+        for repo in (meal_service.meal_repo, meal_service.analysis_repo, insight_engine.meal_repo):
+            self.enterContext(patch.object(repo, "db", database.return_value))
+        self.enterContext(patch.object(azureopenai_client, "client", ai.return_value))
+        from routes.log_meal import log_meal
 
-            table = database.return_value.table.return_value
-            table.insert.return_value.execute.return_value.data = [{"id": "meal-id"}]
-            query = table.select.return_value.eq.return_value
-            query.eq.return_value.execute.return_value.data = []
-            query.order.return_value.limit.return_value.execute.return_value.data = [
-                {"meal_analysis": [{"glycemic_impact": "high"}]},
-                {"meal_analysis": [{"glycemic_impact": "low"}]}
-            ]
-            reply = ai.return_value.chat.completions.create.return_value
-            reply.choices[0].message.content = json.dumps({
-                "macros": {"protein": "1", "carbs": "2", "fat": "3"},
-                "glycemicImpact": "low", "predictedSpike": "private-estimate",
-                "suggestions": []
-            })
-            payload = {"userId": "private-user", "mealText": "private-meal", "mealType": "lunch"}
-            request = func.HttpRequest(method="POST", url="/api/meals",
-                                       body=json.dumps(payload).encode())
-            with self.assertLogs(level="DEBUG") as logs:
-                response = log_meal(request)
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("better than your average", json.loads(response.get_body())["insights"][0])
-            output = "\n".join(logs.output)
-            self.assertIn("Meal processing completed", output)
-            self.assertIn("Saving meal for user private-user: 'private-meal' (type: 'lunch')", output)
-            self.assertIn("Saved analysis for meal meal-id", output)
-            self.assertIn("Meal request body:", output)
-            self.assertIn("private-estimate", output)
-            self.assertTrue(all(r.levelname == "DEBUG" for r in logs.records
-                                if "private-estimate" in r.getMessage()))
+        table = database.return_value.table.return_value
+        table.insert.return_value.execute.return_value.data = [{"id": "meal-id"}]
+        query = table.select.return_value.eq.return_value
+        query.eq.return_value.execute.return_value.data = []
+        query.order.return_value.limit.return_value.execute.return_value.data = [
+            {"meal_analysis": [{"glycemic_impact": "high"}]},
+            {"id": "meal-id", "meal_analysis": [{"glycemic_impact": "low"}]}
+        ]
+        reply = ai.return_value.chat.completions.create.return_value
+        reply.choices[0].message.content = json.dumps({
+            "macros": {"protein": "1", "carbs": "2", "fat": "3"},
+            "glycemicImpact": "low", "predictedSpike": "private-estimate",
+            "suggestions": []
+        })
+        payload = {"userId": "550e8400-e29b-41d4-a716-446655440000", "mealText": "private-meal", "mealType": "lunch"}
+        request = func.HttpRequest(method="POST", url="/api/meals",
+                                   body=json.dumps(payload).encode())
+        self.log_meal = log_meal
+        self.request = request
+        self.table = table
+        self.create = ai.return_value.chat.completions.create
+        self.reply = reply
+
+    def test_meal_logs_retain_context_and_debug_analysis(self):
+        with self.assertLogs(level="DEBUG") as logs:
+            response = self.log_meal(self.request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.get_body())["status"], "completed")
+        self.assertEqual(json.loads(response.get_body())["patterns"]["avgImpactScore"], 2)
+        self.assertIn("lower than your previous meal average", json.loads(response.get_body())["insights"][0])
+        output = "\n".join(logs.output)
+        self.assertIn("Meal processing completed", output)
+        self.assertIn("Saving meal for user 550e8400-e29b-41d4-a716-446655440000: 'private-meal' (type: 'lunch')", output)
+        self.assertIn("Saved analysis for meal meal-id", output)
+        self.assertIn("Meal request body:", output)
+        self.assertIn("private-estimate", output)
+        self.assertTrue(all(r.levelname == "DEBUG" for r in logs.records
+                            if "private-estimate" in r.getMessage()))
+
+    def test_invalid_requests_never_insert(self):
+        for body in (b"{", b"[]", b'{"userId":"invalid","mealText":"rice"}',
+                     b'{"userId":"550e8400-e29b-41d4-a716-446655440000","mealText":" "}'):
+            with self.subTest(body=body), self.assertLogs(level="WARNING"):
+                request = func.HttpRequest(method="POST", url="/api/meals", body=body)
+                self.assertEqual(self.log_meal(request).status_code, 400)
+        self.table.insert.assert_not_called()
+        self.create.assert_not_called()
+
+    def test_missing_user(self):
+        from postgrest.exceptions import APIError
+        self.table.insert.return_value.execute.side_effect = APIError({"code":"23503", "message":"fk"})
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.log_meal(self.request).status_code, 404)
+        self.create.assert_not_called()
+
+    def test_invalid_analysis_does_not_change_scores(self):
+        self.reply.choices[0].message.content = "invalid"
+        with self.assertLogs(level="WARNING"):
+            response = self.log_meal(self.request)
+        result = json.loads(response.get_body())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(result["status"], "analysis_unavailable")
+        self.assertEqual(result["mealId"], "meal-id")
+        self.assertIsNone(result["analysis"])
+        self.table.insert.assert_called_once()
+        self.table.select.assert_not_called()
+
+    def test_ai_failure_preserves_meal(self):
+        from openai import OpenAIError
+        self.create.side_effect = OpenAIError("offline")
+        with self.assertLogs(level="WARNING"):
+            result = json.loads(self.log_meal(self.request).get_body())
+        self.assertEqual(result["status"], "analysis_unavailable")
+        self.table.insert.assert_called_once()
+
+    def test_interrupted_analysis_save_preserves_meal_id(self):
+        import httpx
+        from unittest.mock import Mock
+        self.table.insert.return_value.execute.side_effect = [
+            Mock(data=[{"id": "meal-id"}]), httpx.ConnectError("offline")]
+        with self.assertLogs(level="ERROR"):
+            result = json.loads(self.log_meal(self.request).get_body())
+        self.assertEqual(result["status"], "processing_incomplete")
+        self.assertEqual(result["mealId"], "meal-id")
+        self.table.select.assert_not_called()
+
+    def test_patterns_skip_unknown_and_group_meal_types(self):
+        from helpers.pattern_engine import compute_user_patterns
+        rows = [{"meal_type": kind, "meal_analysis": [{"glycemic_impact": impact}]}
+                for kind, impact in [("Lunch", "high"), ("lunch", "unknown"), ("lunch", "low"),
+                                     ("dinner", "high"), ("dinner", "low")]]
+        self.assertEqual(compute_user_patterns(rows), {
+            "avgImpactScore": 2, "recentAvgImpact": 2.33, "highImpactCount": 2,
+            "mealTypeImpact": {"lunch": 2, "dinner": 2}
+        })
