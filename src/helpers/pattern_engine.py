@@ -26,7 +26,7 @@ def compute_user_patterns(meals):
 
     return {
         "avgImpactScore": round(mean(scores), 2) if scores else None,
-        "highImpactCount": scores.count(3),
+        "highImpactCount": sum(score >= 8 for score in scores),
         "recentAvgImpact": round(mean(scores[:3]), 2) if len(scores) >= 3 else None,
         "mealTypeImpact": {key: round(mean(values), 2) for key, values in by_type.items()},
     }

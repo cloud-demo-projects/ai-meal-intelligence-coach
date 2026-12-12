@@ -50,8 +50,8 @@ class MealLoggingTests(unittest.TestCase):
             response = self.log_meal(self.request)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.get_body())["status"], "completed")
-        self.assertEqual(json.loads(response.get_body())["patterns"]["avgImpactScore"], 2)
-        self.assertEqual(json.loads(response.get_body())["coaching"]["baseline"]["average"], 3)
+        self.assertEqual(json.loads(response.get_body())["patterns"]["avgImpactScore"], 5.5)
+        self.assertEqual(json.loads(response.get_body())["coaching"]["baseline"]["average"], 9)
         self.assertIn("lower than your previous meal average", json.loads(response.get_body())["insights"][0])
         output = "\n".join(logs.output)
         self.assertIn("Meal processing completed", output)
@@ -142,8 +142,8 @@ class MealLoggingTests(unittest.TestCase):
                 for kind, impact in [("Lunch", "high"), ("lunch", "unknown"), ("lunch", "low"),
                                      ("dinner", "high"), ("dinner", "low")]]
         self.assertEqual(compute_user_patterns(rows), {
-            "avgImpactScore": 2, "recentAvgImpact": 2.33, "highImpactCount": 2,
-            "mealTypeImpact": {"lunch": 2, "dinner": 2}
+            "avgImpactScore": 5.5, "recentAvgImpact": 6.67, "highImpactCount": 2,
+            "mealTypeImpact": {"lunch": 5.5, "dinner": 5.5}
         })
 
     def history(self, **params):
@@ -153,7 +153,18 @@ class MealLoggingTests(unittest.TestCase):
             params=params))
 
     def test_history_restores_review_and_filters_by_profile(self):
+        message = self.reply.choices[0].message
+        payload = json.loads(message.content)
+        payload["macros"].update(calories=420, fiber="6 g")
+        payload.pop("glycemicImpact")
+        payload["impactScore"] = 7
+        payload["foods"] = [{"name": "private-meal", "impactScore": 4}]
+        message.content = json.dumps(payload)
         logged = json.loads(self.log_meal(self.request).get_body())
+        self.assertEqual(logged["coaching"]["currentScore"], 7)
+        self.assertEqual(logged["coaching"]["scaleMax"], 10)
+        saved = next(call.args[0] for call in self.table.insert.call_args_list if "glycemic_impact" in call.args[0])
+        self.assertEqual(saved["glycemic_impact"], "7")
         snapshot = self.table.insert.call_args.args[0]
         self.assertEqual(snapshot["insight_type"], "meal_review_v1")
         self.table.reset_mock()
@@ -161,7 +172,7 @@ class MealLoggingTests(unittest.TestCase):
         filtered = query.eq.return_value.eq.return_value.eq.return_value
         page = filtered.order.return_value.order.return_value.range
         row = dict(id="meal-id", meal_text="lunch", meal_time="2026-12-01", meal_type="lunch",
-                   insights=[snapshot], meal_analysis=[dict(glycemic_impact="low", protein="1")])
+                   insights=[snapshot], meal_analysis=[saved])
         page.return_value.execute.return_value.data = [row, dict(row, id="older")]
         response = self.history(limit="1", offset="2")
         self.assertEqual(response.status_code, 200)
@@ -171,6 +182,11 @@ class MealLoggingTests(unittest.TestCase):
         restored = data["meals"][0]
         for key in ("patterns", "insights", "coaching"):
             self.assertEqual(restored[key], logged[key])
+        for entry in (logged, restored):
+            self.assertEqual(entry["analysis"]["impactScore"], 7)
+            self.assertEqual(entry["analysis"]["foods"][0]["impactScore"], 4)
+            self.assertEqual(entry["analysis"]["macros"]["calories"], "420")
+            self.assertEqual(entry["analysis"]["macros"]["fibre"], "6 g")
         self.assertEqual(restored["analysis"]["foods"], logged["analysis"]["foods"])
         query.eq.assert_called_once_with("user_id", logged["userId"])
         query.eq.return_value.eq.assert_called_once_with("insights.user_id", logged["userId"])
@@ -196,7 +212,7 @@ class MealLoggingTests(unittest.TestCase):
             self.assertIsNone(unscored["analysis"])
             self.assertEqual(scored["analysis"]["glycemicImpact"], "high")
             self.assertIsNone(scored["coaching"])
-            self.assertEqual(scored["patterns"]["avgImpactScore"], 3)
+            self.assertEqual(scored["patterns"]["avgImpactScore"], 9)
         with patch.object(meal_repo, "get_history", return_value=[]):
             self.assertEqual(json.loads(self.history().get_body()), {"meals": [], "hasMore": False})
         self.create.assert_not_called()

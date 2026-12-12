@@ -58,7 +58,7 @@ class FoodPatternTests(unittest.TestCase):
         self.assertEqual(self.record(), [])
         rows = [c.args[0] for c in self.table.insert.call_args_list]
         self.assertEqual([(r["food_name"], r["total_score"]) for r in rows],
-                         [("brown rice", 3), ("chicken", 1)])
+                         [("brown rice", 9), ("chicken", 2)])
         self.assertTrue(all(r["count"] == 1 for r in rows))
         self.read.assert_called_once()
         self.table.select.return_value.eq.assert_called_once_with("user_id", self.user)
@@ -78,10 +78,10 @@ class FoodPatternTests(unittest.TestCase):
         self.read.return_value.data = [dict(row, count=2, total_score=4, avg_score=2)]
         previous = self.record()
         values = self.table.update.call_args.args[0]
-        self.assertEqual((values["count"], values["total_score"], values["avg_score"]), (3, 7, 2.33))
+        self.assertEqual((values["count"], values["total_score"], values["avg_score"]), (3, 13, 4.33))
         insights = InsightEngine().generate_personalized_insights(
             self.user, self.text, {}, self.analysis, food_history=previous)
-        self.assertIn("brown rice: average estimated impact 2/3 across 2 previous meals.", insights)
+        self.assertIn("brown rice: average estimated impact 2.0/10 across 2 previous meals.", insights)
         self.user = str(uuid4())
         self.read.return_value.data = []
         self.record()
@@ -96,3 +96,18 @@ class FoodPatternTests(unittest.TestCase):
         save.side_effect = [Mock(data=[]), Mock(data=[row])]
         self.record()
         self.assertEqual(self.table.update.call_args.args[0]["count"], 3)
+
+    def test_merge_legacy_and_new_estimates_by_count(self):
+        rows = [dict(id=self.repo._ingredient_id(self.user, "rice", version),
+                     food_name="rice", count=count, total_score=total)
+                for version, count, total in [(1, 2, 4), (2, 1, 7)]]
+        combined, = self.repo._combined_patterns(self.user, rows)
+        self.assertEqual((combined["count"], combined["avg_score"]), (3, 6))
+
+    def test_numeric_meal_and_food_estimates(self):
+        for score, label in [(1,"low"), (3,"low"), (4,"medium"), (7,"medium"), (8,"high"), (10,"high")]:
+            result = analyze("rice", [{"name":"rice", "impactScore":score}])
+            self.assertEqual(result["foods"][0]["glycemicImpact"], label)
+            self.assertEqual(result["foods"][0]["impactScore"], score)
+        for invalid in [0, 11, 5.5, True]:
+            self.assertEqual(analyze("rice", [{"name":"rice","impactScore":invalid}])["foods"], [])

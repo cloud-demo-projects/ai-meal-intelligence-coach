@@ -31,9 +31,9 @@ class PhotoTests(unittest.TestCase):
         self.choice.finish_reason = "stop"
         self.choice.message.content = json.dumps({
             "mealText": "Brown rice with peas",
-            "foods": [{"name":"brown rice", "glycemicImpact":"medium"}],
+            "foods": [{"name":"brown rice", "impactScore":7}],
             "macros": {"protein":"5 g", "carbs":"40 g", "fat":"2 g"},
-            "glycemicImpact":"medium", "predictedSpike":"unknown", "suggestions":[]
+            "impactScore":5, "predictedSpike":"unknown", "suggestions":[]
         })
 
     def upload(self, data, field="file"):
@@ -50,6 +50,8 @@ class PhotoTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 result = json.loads(response.get_body())
                 self.assertEqual(result["analysis"]["foods"][0]["name"], "brown rice")
+                self.assertEqual(result["analysis"]["impactScore"], 5)
+                self.assertEqual(result["analysis"]["foods"][0]["impactScore"], 7)
                 url = self.create.call_args.kwargs["messages"][1]["content"][1]["image_url"]["url"]
                 self.assertTrue(url.startswith("data:image/jpeg;base64,"))
                 with Image.open(io.BytesIO(base64.b64decode(url.split(",")[1]))) as image:

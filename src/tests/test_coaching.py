@@ -21,7 +21,7 @@ class CoachingTests(unittest.TestCase):
     def test_compare_like_meals_when_available(self):
         result = coach([("dinner", "low"), (" Lunch ", "high"), ("lunch", "high")])
         self.assertEqual(result["baseline"], {
-            "count": 2, "mealType": "lunch", "average": 3, "comparison": "lower"
+            "count": 2, "mealType": "lunch", "average": 9, "comparison": "lower"
         })
         self.assertIn("lunch", result["nextStep"])
 
@@ -29,14 +29,14 @@ class CoachingTests(unittest.TestCase):
         result = coach([("lunch", "low"), ("dinner", "medium")],
                        suggestions=["  ", "Try a different preparation."])
         self.assertIsNone(result["baseline"]["mealType"])
-        self.assertEqual(result["baseline"]["average"], 1.5)
+        self.assertEqual(result["baseline"]["average"], 3.75)
         self.assertEqual(result["nextStep"], "Try a different preparation.")
 
     def test_disjoint_trends_ignore_unscored_meals(self):
         rows = [("lunch", "low")] * 3 + [("snack", "unknown")] + [("dinner", "high")] * 3
         self.assertIsNone(coach(rows[:-1])["trend"])
         self.assertEqual(coach(rows)["trend"], {
-            "recentAverage": 1, "earlierAverage": 3, "direction": "down"
+            "recentAverage": 2, "earlierAverage": 9, "direction": "down"
         })
         self.assertEqual(coach(rows[::-1])["trend"]["direction"], "up")
 
@@ -47,3 +47,12 @@ class CoachingTests(unittest.TestCase):
         result = coach([], foods=[food])
         self.assertIn("brown rice", result["nextStep"])
         self.assertIn("3 previous meals", result["reason"])
+
+    def test_numeric_history_and_high_boundary(self):
+        for score in [7, 8]:
+            result = InsightEngine().build_coaching(
+                [{"meal_analysis": [{"glycemic_impact": "10"}]}],
+                {"impactScore": score}, "Lunch", [])
+            self.assertEqual(result["baseline"]["average"], 10)
+            self.assertEqual(result["nextStep"].startswith("Record portions"), score == 8)
+            self.assertIn(f"{score}/10", result["reason"])

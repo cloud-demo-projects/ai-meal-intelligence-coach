@@ -39,7 +39,7 @@ create table if not exists meal_analysis (
   carbs text,
   fat text,
 
-  glycemic_impact text, -- low, medium, high
+  glycemic_impact text, -- 1 to 10 as text, or legacy low, medium, high
   predicted_spike text,
 
   suggestions jsonb,

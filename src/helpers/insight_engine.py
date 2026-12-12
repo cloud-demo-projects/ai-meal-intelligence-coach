@@ -8,7 +8,7 @@ from helpers.utils import impact_to_score
 class InsightEngine:
     def build_coaching(self, previous, analysis, meal_type, food_history):
         """Choose one next step using only evidence available before this meal."""
-        score = impact_to_score(analysis.get("glycemicImpact"))
+        score = impact_to_score(analysis)
         if score is None:
             return None
 
@@ -25,12 +25,12 @@ class InsightEngine:
         if count:
             comparison = "higher" if score > average else "lower" if score < average else "similar"
             label = f"{scope} entries" if use_type else "meals"
-            reason = (f"Estimated impact is {score}/3. Your previous {count} {label} "
-                      f"averaged {average:g}/3.")
+            reason = (f"Estimated impact is {score}/10. Your previous {count} {label} "
+                      f"averaged {average:g}/10.")
             if count == 1:
-                reason = f"Estimated impact is {score}/3. Your one previous scored meal was {average:g}/3."
+                reason = f"Estimated impact is {score}/10. Your one previous scored meal was {average:g}/10."
         else:
-            reason = f"Estimated impact is {score}/3. This is your first scored meal in recent history."
+            reason = f"Estimated impact is {score}/10. This is your first scored meal in recent history."
 
         # Compare disjoint windows so no meal contributes to both sides of the trend.
         trend = None
@@ -44,10 +44,10 @@ class InsightEngine:
         suggestions = [tip.strip() for tip in analysis.get("suggestions", []) if tip.strip()]
         if food:
             name = food["food_name"]
-            reason += (f" {name} averaged {food['avg_score']:g}/3 across "
+            reason += (f" {name} averaged {food['avg_score']:g}/10 across "
                        f"{food['count']} previous meals.")
 
-        if food and (score == 3 or comparison == "higher"):
+        if food and (score >= 8 or comparison == "higher"):
             action = f"Compare the portion of {name} with your last serving and note any difference in preparation."
         elif count >= 2 and comparison == "lower":
             action = f"Note what was different about this {scope} so you can repeat it if you liked it."
@@ -55,7 +55,7 @@ class InsightEngine:
             action = "Compare the portions and ingredients in your last three meals with the three before them."
         elif food:
             action = f"Next time you log {name}, include its portion and preparation so you can compare estimates."
-        elif score == 3 or comparison == "higher":
+        elif score >= 8 or comparison == "higher":
             action = suggestions[0] if suggestions else "Record portions next time so you can compare similar meals."
         elif not count:
             action = "Log another meal of the same type with portions to start a comparison."
@@ -63,15 +63,15 @@ class InsightEngine:
             action = suggestions[0] if suggestions else "Include portions and preparation in your next meal log."
 
         return {
-            "reason": reason, "nextStep": action, "currentScore": score,
+            "reason": reason, "nextStep": action, "currentScore": score, "scaleMax": 10,
             "baseline": {"mealType": category if use_type else None, "count": count,
                          "average": average, "comparison": comparison},
             "trend": trend,
-            "disclaimer": "AI estimates use a 1–3 scale. No glucose measurements are used.",
+            "disclaimer": "AI estimates use a 1–10 scale. No glucose measurements are used.",
         }
 
     def generate_personalized_insights(self, user_id, meal_text, patterns, analysis, meal_type=None, food_history=()):
-        score = impact_to_score(analysis.get("glycemicImpact"))
+        score = impact_to_score(analysis)
         if score is None:
             return []
 
@@ -91,7 +91,7 @@ class InsightEngine:
 
         logging.debug("Generating food insights from meal: %r", meal_text)
         food_insights = [
-            f"{row['food_name']}: average estimated impact {row['avg_score']}/3 "
+            f"{row['food_name']}: average estimated impact {row['avg_score']}/10 "
             f"across {row['count']} previous meals."
             for row in food_history if row["count"] >= 2
         ]

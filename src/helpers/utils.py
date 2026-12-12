@@ -28,7 +28,8 @@ def extract_foods(meal_text, candidates):
         if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
             continue
         food.name = name
-        if name in foods and foods[name].glycemicImpact != food.glycemicImpact:
+        if name in foods and (foods[name].glycemicImpact, foods[name].impactScore) != (food.glycemicImpact, food.impactScore):
+            food.impactScore = None
             food.glycemicImpact = "unknown"
         foods[name] = food
     return list(foods.values())
@@ -90,9 +91,17 @@ def clean_json_response(content: str):
     return json.loads(content)
 
 
-def impact_to_score(impact: str):
-    return {
-        "low": 1,
-        "medium": 2,
-        "high": 3
-    }.get(impact)
+LEGACY_SCORES = {"low": 2, "medium": 5.5, "high": 9}
+STORED_SCORES = {str(n): n for n in range(1, 11)}
+
+
+def impact_to_score(impact):
+    """Use band midpoints only when an older estimate has no numeric score."""
+    if isinstance(impact, dict):
+        score = impact.get("impactScore")
+        if score is not None:
+            return score if type(score) is int and 1 <= score <= 10 else None
+        impact = impact.get("glycemicImpact")
+    if isinstance(impact, str):
+        return STORED_SCORES.get(impact, LEGACY_SCORES.get(impact))
+    return None
