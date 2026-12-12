@@ -5,18 +5,35 @@ from uuid import UUID
 import httpx
 from postgrest.exceptions import APIError
 from models.payload import MealLog
-from services.meal_service import get_meal_history, process_meal
+from services.meal_service import get_food_patterns, get_meal_history, process_meal
 from helpers.utils import validate_payload
 
 app =func.Blueprint()
 
 
+def respond(body, status):
+    return func.HttpResponse(json.dumps(body), status_code=status, mimetype="application/json",
+                             headers={"Cache-Control": "private, no-store"})
+
+
+@app.route(route="users/{userId}/food-patterns", methods=["GET"], auth_level=func.AuthLevel.FUNCTION)
+def list_food_patterns(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        user_id = str(UUID(req.route_params.get("userId", "")))
+    except ValueError:
+        return respond({"error": "Use a valid user UUID."}, 400)
+    try:
+        result = get_food_patterns(user_id)
+        logging.info("Fetched %d food patterns for user %s", len(result["foods"]), user_id)
+        return respond(result, 200)
+    except (APIError, httpx.TransportError) as exc:
+        logging.error("Food lookup failed for user %s (%s, code=%s)", user_id,
+                      type(exc).__name__, getattr(exc, "code", None))
+        return respond({"error": "Food patterns are unavailable."}, 503)
+
+
 @app.route(route="users/{userId}/meals", methods=["GET"], auth_level=func.AuthLevel.FUNCTION)
 def list_meals(req: func.HttpRequest) -> func.HttpResponse:
-    def respond(body, status):
-        return func.HttpResponse(json.dumps(body), status_code=status, mimetype="application/json",
-                                 headers={"Cache-Control": "private, no-store"})
-
     try:
         user_id = str(UUID(req.route_params.get("userId", "")))
         limit = int(req.params.get("limit", "20"))

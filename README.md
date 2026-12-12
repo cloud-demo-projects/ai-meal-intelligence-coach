@@ -344,6 +344,10 @@ The most interesting part of this project is its progression toward personal int
 
 ### Food-level tracking
 
+The **Foods** dashboard calls `GET /api/users/{userId}/food-patterns`. The response contains `userId` and a `foods` array sorted by descending `mealCount`, then by `name`. Each item also includes `averageImpact` on the 1–3 scale and `lastUpdated`, the time the aggregate was updated. Profiles without valid individual estimates return an empty array.
+
+The dashboard searches and sorts this list locally. **Repeated foods only** shows items scored in at least two meals. Counts refer to meals with an individual score for that food, not servings or measured glucose events.
+
 POST /api/meals returns individual estimates in `analysis.foods`. For example, a meal containing brown rice and chicken could include this array.
 
 ```json

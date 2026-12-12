@@ -39,6 +39,21 @@ class FoodPatternTests(unittest.TestCase):
     def record(self):
         return self.repo.update_food_patterns(self.user, self.text, self.analysis)
 
+    def test_dashboard_excludes_legacy_rows_across_pages(self):
+        self.record()
+        food = self.table.insert.call_args.args[0]
+        self.table.reset_mock()
+        query = self.table.select.return_value.eq.return_value
+        after = query.gt.return_value
+        query.order.return_value.limit.return_value.execute.return_value.data = [
+            dict(food, id=str(uuid4()))]
+        after.order.return_value.limit.return_value.execute.side_effect = [
+            Mock(data=[food]), Mock(data=[])]
+        self.assertEqual(list(self.repo.get_food_patterns(self.user)), [food])
+        self.table.select.return_value.eq.assert_called_with("user_id", self.user)
+        query.gt.assert_called_with("id", food["id"])
+        self.table.insert.assert_not_called()
+
     def test_multiword_foods_have_independent_scores(self):
         self.assertEqual(self.record(), [])
         rows = [c.args[0] for c in self.table.insert.call_args_list]

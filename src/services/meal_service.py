@@ -17,6 +17,21 @@ analysis_repo = AnalysisRepository()
 insight_engine = InsightEngine()
 
 
+def get_food_patterns(user_id):
+    foods = []
+    for row in meal_repo.get_food_patterns(user_id):
+        score = row.get("avg_score")
+        count = row.get("count")
+        if not count or count < 1 or score is None or not 1 <= score <= 3:
+            continue
+        foods.append({
+            "name": row["food_name"], "mealCount": count,
+            "averageImpact": round(score, 2), "lastUpdated": row.get("last_updated"),
+        })
+    foods.sort(key=lambda food: (-food["mealCount"], food["name"]))
+    return {"userId": user_id, "foods": foods}
+
+
 def _latest(rows):
     return max(rows or [], key=lambda row: row.get("created_at") or "", default=None)
 

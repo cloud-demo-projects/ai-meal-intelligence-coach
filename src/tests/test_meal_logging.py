@@ -200,3 +200,35 @@ class MealLoggingTests(unittest.TestCase):
         with patch.object(meal_repo, "get_history", return_value=[]):
             self.assertEqual(json.loads(self.history().get_body()), {"meals": [], "hasMore": False})
         self.create.assert_not_called()
+
+    def test_food_dashboard_filters_invalid_scores_and_sorts(self):
+        from routes.log_meal import list_food_patterns
+        from services.meal_service import meal_repo
+        user = "550e8400-e29b-41d4-a716-446655440000"
+        request = func.HttpRequest(method="GET", url="/api/users/id/food-patterns",
+                                   body=b"", route_params={"userId": user})
+        rows = [dict(food_name="rice", count=1, avg_score=3),
+                dict(food_name="apple", count=3, avg_score=1.33),
+                dict(food_name="unknown", count=2, avg_score=None)]
+        with patch.object(meal_repo, "get_food_patterns", return_value=rows) as lookup:
+            response = list_food_patterns(request)
+            lookup.assert_called_once_with(user)
+        self.assertEqual(response.status_code, 200)
+        result = json.loads(response.get_body())
+        self.assertEqual(result["userId"], user)
+        self.assertEqual([food["name"] for food in result["foods"]], ["apple", "rice"])
+        self.assertEqual(result["foods"][0]["mealCount"], 3)
+        self.create.assert_not_called()
+
+    def test_food_dashboard_errors(self):
+        import httpx
+        from routes.log_meal import list_food_patterns
+        from services.meal_service import meal_repo
+        def get(user):
+            return list_food_patterns(func.HttpRequest(method="GET", url="/", body=b"",
+                                      route_params={"userId": user}))
+        with patch.object(meal_repo, "get_food_patterns", side_effect=httpx.ConnectError("offline")) as lookup:
+            self.assertEqual(get("invalid").status_code, 400)
+            lookup.assert_not_called()
+            with self.assertLogs(level="ERROR"):
+                self.assertEqual(get("550e8400-e29b-41d4-a716-446655440000").status_code, 503)

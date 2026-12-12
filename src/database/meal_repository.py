@@ -51,13 +51,35 @@ class MealRepository(BaseRepository):
         return res.data if res.data else []
 
 
+    @staticmethod
+    def _ingredient_id(user_id, name):
+        return str(uuid5(UUID(user_id), "ingredient-v1:" + name))
+
+    def get_food_patterns(self, user_id):
+        # Walk the ID index so concurrent changes to counts cannot shift page boundaries.
+        cursor = None
+        while True:
+            query = (self.db.table("food_patterns")
+                     .select("id,food_name,count,avg_score,last_updated")
+                     .eq("user_id", user_id))
+            if cursor:
+                query = query.gt("id", cursor)
+            rows = query.order("id").limit(250).execute().data
+            if not rows:
+                break
+            for row in rows:
+                name = row.get("food_name")
+                if name and row["id"] == self._ingredient_id(user_id, name):
+                    yield row
+            cursor = rows[-1]["id"]
+
     def update_food_patterns(self, user_id, meal_text, analysis):
         """Return prior ingredient estimates and record each known food once."""
         logging.info("Updating food patterns for user %s based on meal: %r", user_id, meal_text)
         logging.debug("AI meal analysis for user %s: %s", user_id, analysis)
         # Stable IDs separate individual estimates from legacy random-ID meal scores.
         foods = {
-            str(uuid5(UUID(user_id), "ingredient-v1:" + item["name"])): item
+            self._ingredient_id(user_id, item["name"]): item
             for item in analysis.get("foods", [])
             if impact_to_score(item["glycemicImpact"]) is not None
         }
