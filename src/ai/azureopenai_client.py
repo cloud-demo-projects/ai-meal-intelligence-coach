@@ -18,9 +18,15 @@ def analyze_meal(request_payload):
             {"role": "system", "content": "You are a clinical-grade metabolic health assistant."},
             {"role": "user", "content": meal_prompt(request_payload.mealText)}
         ],
+        response_format={"type": "json_object"},
         temperature=0.3
     )
 
-    raw = response.choices[0].message.content if response.choices else None
+    if not response.choices:
+        return {"error": "empty_response"}
+    choice = response.choices[0]
+    if choice.finish_reason in ("content_filter", "length"):
+        return {"error": choice.finish_reason}
+    raw = choice.message.content
 
     return safe_parse_ai_output(raw, request_payload.mealText)

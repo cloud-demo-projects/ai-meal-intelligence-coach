@@ -85,6 +85,7 @@ class MealLoggingTests(unittest.TestCase):
         result = json.loads(response.get_body())
         self.assertEqual(response.status_code, 200)
         self.assertEqual(result["status"], "analysis_unavailable")
+        self.assertEqual(result["issue"], "ai_response")
         self.assertEqual(result["mealId"], "meal-id")
         self.assertIsNone(result["analysis"])
         self.assertIsNone(result["coaching"])
@@ -97,6 +98,7 @@ class MealLoggingTests(unittest.TestCase):
         with self.assertLogs(level="WARNING"):
             result = json.loads(self.log_meal(self.request).get_body())
         self.assertEqual(result["status"], "analysis_unavailable")
+        self.assertEqual(result["issue"], "ai_request")
         self.table.insert.assert_called_once()
 
     def test_interrupted_analysis_save_preserves_meal_id(self):
@@ -107,8 +109,32 @@ class MealLoggingTests(unittest.TestCase):
         with self.assertLogs(level="ERROR"):
             result = json.loads(self.log_meal(self.request).get_body())
         self.assertEqual(result["status"], "processing_incomplete")
+        self.assertEqual(result["issue"], "analysis_storage")
         self.assertEqual(result["mealId"], "meal-id")
         self.table.select.assert_not_called()
+
+    def test_mixed_case_and_numeric_analysis(self):
+        message = self.reply.choices[0].message
+        data = json.loads(message.content)
+        data.update(glycemicImpact=" Low ", predictedSpike=15)
+        data["macros"]["protein"] = 20
+        message.content = json.dumps(data)
+        result = json.loads(self.log_meal(self.request).get_body())
+        self.assertEqual(self.create.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["analysis"]["glycemicImpact"], "low")
+        self.assertEqual(result["analysis"]["macros"]["protein"], "20")
+
+    def test_history_and_food_failures_keep_saved_analysis(self):
+        import httpx
+        from services.meal_service import meal_repo
+        for method, stage in [("get_recent_meals", "meal_history"), ("update_food_patterns", "food_patterns")]:
+            with self.subTest(stage=stage), self.assertLogs(level="ERROR"), patch.object(
+                meal_repo, method, side_effect=httpx.ConnectError("offline")
+            ):
+                result = json.loads(self.log_meal(self.request).get_body())
+                self.assertEqual(result["issue"], stage)
+                self.assertEqual(result["analysis"]["glycemicImpact"], "low")
 
     def test_patterns_skip_unknown_and_group_meal_types(self):
         from helpers.pattern_engine import compute_user_patterns

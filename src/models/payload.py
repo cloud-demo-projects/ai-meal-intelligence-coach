@@ -3,6 +3,7 @@ from typing import List, Literal
 from uuid import UUID
 
 class Macros(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
     protein: str
     carbs: str
     fat: str
@@ -19,11 +20,17 @@ class FoodEstimate(BaseModel):
 
 
 class MealAnalysis(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
     foods: list[FoodEstimate] = Field(default_factory=list)
     macros: Macros
     glycemicImpact: Literal["low", "medium", "high"]
     predictedSpike: str
     suggestions: List[str]
+
+    @field_validator("glycemicImpact", mode="before")
+    @classmethod
+    def normalize_impact(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
 class MealLog(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)

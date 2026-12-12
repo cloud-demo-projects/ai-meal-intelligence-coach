@@ -1,5 +1,6 @@
 import azure.functions as func
 import json
+import logging
 import re
 from models.payload import FoodEstimate, MealAnalysis
 from pydantic import ValidationError
@@ -75,22 +76,11 @@ def safe_parse_ai_output(raw_text: str, meal_text: str = ""):
 
         return validated.model_dump()
 
-    except Exception as e:
-        # SAFE fallback (never crash API)
-        return {
-            "macros": {
-                "protein": "unknown",
-                "carbs": "unknown",
-                "fat": "unknown"
-            },
-            "glycemicImpact": "unknown",
-            "predictedSpike": "unknown",
-            "suggestions": [
-                "AI response could not be parsed",
-                "Try logging meal again"
-            ],
-            "error": str(e)
-        }
+    except ValidationError as exc:
+        logging.warning("Invalid analysis fields: %s", [err["loc"] for err in exc.errors()])
+        return {"error": "invalid_fields"}
+    except (ValueError, AttributeError, TypeError):
+        return {"error": "invalid_json"}
 
 
 def clean_json_response(content: str):
