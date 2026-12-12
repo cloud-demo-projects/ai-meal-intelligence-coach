@@ -41,3 +41,15 @@ class MealLog(BaseModel):
 class User(BaseModel):
     email: str
     displayName: str = None
+
+class SuggestionRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    request: str = Field(min_length=1, max_length=500)
+
+
+class MealSuggestion(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    mealType: Literal["Breakfast", "Lunch", "Dinner", "Snack"]
+    meal: str = Field(min_length=1, max_length=500)
+    preparation: str = Field(min_length=1, max_length=800)
+    reason: str = Field(min_length=1, max_length=500)

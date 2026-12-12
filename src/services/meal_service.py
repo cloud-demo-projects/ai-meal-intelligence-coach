@@ -6,7 +6,7 @@ import httpx
 from openai import OpenAIError
 from postgrest.exceptions import APIError
 
-from ai.azureopenai_client import analyze_meal
+from ai.azureopenai_client import analyze_meal, suggest_meal
 from helpers.pattern_engine import compute_user_patterns
 from helpers.insight_engine import InsightEngine
 from database.meal_repository import FoodPatternConflict, MealRepository
@@ -137,3 +137,13 @@ def process_meal(request_payload):
         return {**result, "status": "processing_incomplete", "issue": stage}
 
     return {**result, "status": "completed"}
+
+
+def suggest_for_profile(user_id, request):
+    meals = [{"type": row["meal_type"], "description": row["meal_text"][:300]}
+             for row in meal_repo.get_history(user_id, 0, 30)]
+    foods = [{"name": food["name"][:100], "mealCount": food["mealCount"]}
+             for food in get_food_patterns(user_id)["foods"][:20]]
+    suggestion = suggest_meal(request, meals, foods)
+    return {"userId": user_id, "suggestion": suggestion,
+            "mealCount": len(meals), "foodCount": len(foods)}

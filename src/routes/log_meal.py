@@ -4,8 +4,9 @@ import json
 from uuid import UUID
 import httpx
 from postgrest.exceptions import APIError
-from models.payload import MealLog
-from services.meal_service import get_food_patterns, get_meal_history, process_meal
+from models.payload import MealLog, SuggestionRequest
+from openai import OpenAIError
+from services.meal_service import get_food_patterns, get_meal_history, process_meal, suggest_for_profile
 from helpers.utils import validate_payload
 
 app =func.Blueprint()
@@ -96,3 +97,18 @@ def log_meal(req: func.HttpRequest) -> func.HttpResponse:
             status_code=500,
             mimetype="application/json"
         )
+
+
+@app.route(route="users/{userId}/meal-suggestions", methods=["POST"], auth_level=func.AuthLevel.FUNCTION)
+def meal_suggestions(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        user_id = str(UUID(req.route_params.get("userId", "")))
+        payload = SuggestionRequest.model_validate_json(req.get_body())
+    except ValueError:
+        return respond({"error": "Select a profile and enter a request of 1–500 characters."}, 400)
+    try:
+        return respond(suggest_for_profile(user_id, payload.request), 200)
+    except (APIError, httpx.TransportError, OpenAIError):
+        return respond({"error": "Meal suggestions are temporarily unavailable. Please retry."}, 503)
+    except ValueError:
+        return respond({"error": "The meal service returned an incomplete suggestion. Please try again."}, 502)
