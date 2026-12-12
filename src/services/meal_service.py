@@ -28,6 +28,7 @@ def process_meal(request_payload):
         "analysis": None,
         "patterns": None,
         "insights": [],
+        "coaching": None,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
@@ -48,6 +49,9 @@ def process_meal(request_payload):
         previous = [meal for meal in history if meal.get("id") != meal_id][:10]
         result["patterns"] = compute_user_patterns(history[:10])
         food_history = meal_repo.update_food_patterns(user_id, text, analysis)
+        result["coaching"] = insight_engine.build_coaching(
+            previous, analysis, meal_type, food_history
+        )
         result["insights"] = insight_engine.generate_personalized_insights(
             user_id, text, compute_user_patterns(previous), analysis, meal_type, food_history
         )

@@ -201,7 +201,7 @@ The project is currently at the **early MVP stage**. The foundational architectu
 | Database | Supabase / PostgreSQL |
 | Data validation | Pydantic |
 | Architecture | Layered architecture |
-| Frontend | Not implemented |
+| Frontend | Separate project |
 
 ## 3. How it works
 
@@ -250,13 +250,35 @@ The intended response includes:
 | Meal history storage | Implemented | Supabase stores meals and analyses. There is no public history endpoint yet. |
 | Historical pattern analysis | Implemented | Computes average impact, high-impact count, a three-meal average and meal-type averages from recent history. |
 | Food-level tracking | Implemented | Tracks separate estimates for explicitly named foods. |
-| Personalized coaching | Partial | Compares the current estimate with up to 10 prior meals. No measured glucose feedback is used. |
+| Personalized coaching | Implemented | Provides a next step, comparison baseline and recent trend based on estimated impact. |
 | Glucose measurements | Schema only | The glucose_readings table exists in the SQL script. |
 | Long-term user intelligence | Planned | No persistent coaching profile yet. |
 | Automated testing | Implemented | Tests cover user and meal endpoints with mocked cloud services. |
-| Frontend | Planned | The repository contains the backend API only. |
+| Frontend | Separate project | This repository contains the backend API. |
 
-**Verification** — All 22 automated tests passed. User retrieval was also verified against live Supabase. Registration and the full meal workflow still need live end-to-end verification.
+**Verification** — All 27 automated tests passed. User retrieval was also verified against live Supabase. Registration and the full meal workflow still need live end-to-end verification.
+
+### Personalized coaching API
+
+`POST /api/meals` returns a new top-level `coaching` object alongside the existing `insights` array. The request is unchanged. For example, a lunch with a lower estimated impact than the previous two lunches could return this excerpt.
+
+```json
+{
+  "coaching": {
+    "reason": "Estimated impact is 1/3. Your previous 2 lunch entries averaged 2.5/3.",
+    "nextStep": "Note what was different about this lunch so you can repeat it if you liked it.",
+    "currentScore": 1,
+    "baseline": {"mealType": "lunch", "count": 2, "average": 2.5, "comparison": "lower"},
+    "trend": null,
+    "disclaimer": "AI estimates use a 1–3 scale. No glucose measurements are used."
+  }
+}
+```
+
+- Show `reason`, `nextStep` and `disclaimer` as plain text. Hide the coaching panel when `coaching` is null. A saved meal can have unavailable analysis or incomplete processing.
+- The baseline excludes the current meal. It uses matching meal types when at least two are scored among the previous ten entries. Otherwise it uses all scored entries in that window and returns a null `mealType`. With no history, `count` is zero and `average` and `comparison` are null. Otherwise comparisons are `higher`, `lower` or `similar`.
+- With six scored prior meals, `trend` contains `recentAverage`, `earlierAverage` and `direction` (`up`, `down` or `steady`). Each average covers three separate meals across all meal types. Hide the trend when null.
+- Coaching is generated for the response only. No additional AI call or database migration is required.
 
 ## 5. Architecture review
 
@@ -308,7 +330,7 @@ The most interesting part of this project is its progression toward personal int
 | Level 1 | Understand individual meals | Implemented |
 | Level 2 | Remember historical meals | Implemented |
 | Level 3 | Identify recurring patterns | Basic |
-| Level 4 | Generate personalized recommendations | Partial |
+| Level 4 | Generate personalized recommendations | Implemented using estimated impact |
 | Level 5 | Learn from actual physiological responses | Planned |
 | Level 6 | Proactive adaptive coaching | Future opportunity |
 

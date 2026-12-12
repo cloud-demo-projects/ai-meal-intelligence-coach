@@ -51,6 +51,7 @@ class MealLoggingTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.get_body())["status"], "completed")
         self.assertEqual(json.loads(response.get_body())["patterns"]["avgImpactScore"], 2)
+        self.assertEqual(json.loads(response.get_body())["coaching"]["baseline"]["average"], 3)
         self.assertIn("lower than your previous meal average", json.loads(response.get_body())["insights"][0])
         output = "\n".join(logs.output)
         self.assertIn("Meal processing completed", output)
@@ -86,6 +87,7 @@ class MealLoggingTests(unittest.TestCase):
         self.assertEqual(result["status"], "analysis_unavailable")
         self.assertEqual(result["mealId"], "meal-id")
         self.assertIsNone(result["analysis"])
+        self.assertIsNone(result["coaching"])
         self.table.insert.assert_called_once()
         self.table.select.assert_not_called()
 
