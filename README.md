@@ -247,7 +247,7 @@ The intended response includes:
 | Retrieve users | Implemented | GET /api/users defaults to 20 results. Supports limit, offset and all=true. |
 | Meal logging | Implemented | POST /api/meals saves the meal first. Check status for completed, analysis_unavailable or processing_incomplete. |
 | AI nutritional analysis | Implemented | Azure OpenAI estimates macros and glycemic impact from meal text. |
-| Meal history storage | Implemented | Supabase stores meals and analyses. There is no public history endpoint yet. |
+| Persistent meal history | Implemented | GET /api/users/{userId}/meals restores saved meals and available analysis, food estimates and coaching. |
 | Historical pattern analysis | Implemented | Computes average impact, high-impact count, a three-meal average and meal-type averages from recent history. |
 | Food-level tracking | Implemented | Tracks separate estimates for explicitly named foods. |
 | Personalized coaching | Implemented | Provides a next step, comparison baseline and recent trend based on estimated impact. |
@@ -256,7 +256,15 @@ The intended response includes:
 | Automated testing | Implemented | Tests cover user and meal endpoints with mocked cloud services. |
 | Frontend | Separate project | This repository contains the backend API. |
 
-**Verification** — All 27 automated tests passed. User retrieval was also verified against live Supabase. Registration and the full meal workflow still need live end-to-end verification.
+**Verification** — User and meal history retrieval were verified against live Supabase. Registration and the full meal write workflow still need live end-to-end verification.
+
+### Meal history API
+
+`GET /api/users/{userId}/meals?limit=20&offset=0` takes a user UUID and returns `{"meals": [...], "hasMore": true}`. Results are sorted by meal time and ID, newest first. The default page size is 20 and the maximum is 100. Advance the offset by the number of rows received. An empty history returns an empty list and `hasMore: false`.
+
+Each entry includes `mealId`, `userId`, `meal`, `mealType`, `timestamp`, `analysis`, `patterns`, `coaching`, `insights` and `status`. On reads, status describes whether stored analysis is available. Meals without analysis still appear. Older reviews may lack per-food estimates and coaching. History reads never call the AI or update food scores.
+
+This demo uses Azure Functions key access. The profile selector does not verify ownership. Add user authentication and enforce ownership before sharing real meal history across users.
 
 ### Personalized coaching API
 
@@ -278,7 +286,7 @@ The intended response includes:
 - Show `reason`, `nextStep` and `disclaimer` as plain text. Hide the coaching panel when `coaching` is null. A saved meal can have unavailable analysis or incomplete processing.
 - The baseline excludes the current meal. It uses matching meal types when at least two are scored among the previous ten entries. Otherwise it uses all scored entries in that window and returns a null `mealType`. With no history, `count` is zero and `average` and `comparison` are null. Otherwise comparisons are `higher`, `lower` or `similar`.
 - With six scored prior meals, `trend` contains `recentAverage`, `earlierAverage` and `direction` (`up`, `down` or `steady`). Each average covers three separate meals across all meal types. Hide the trend when null.
-- Coaching is generated for the response only. No additional AI call or database migration is required.
+- New reviews store the coaching, patterns, food estimates and insights as versioned JSON in the existing `insights.insight_text` column with `insight_type=meal_review_v1`. A failed review write returns `processing_incomplete` with `issue=review_storage`. No database migration is required for the supplied schema.
 
 ## 5. Architecture review
 
@@ -364,7 +372,6 @@ Estimates come from the model. The app has no measured glucose feedback, and dif
 
 - Link alternate food names to the same history.
 - Introduce confidence scores.
-- Persist generated insights.
 - Improve historical comparisons.
 - Separate predicted and observed glucose responses.
 

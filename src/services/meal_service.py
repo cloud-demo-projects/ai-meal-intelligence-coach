@@ -1,4 +1,5 @@
 import datetime
+import json
 import logging
 
 import httpx
@@ -16,6 +17,53 @@ analysis_repo = AnalysisRepository()
 insight_engine = InsightEngine()
 
 
+def _latest(rows):
+    return max(rows or [], key=lambda row: row.get("created_at") or "", default=None)
+
+
+def _history_entry(row, user_id, window):
+    stored = _latest(row.get("meal_analysis"))
+    snapshot = _latest(row.get("insights"))
+    review = {}
+    if snapshot:
+        try:
+            data = json.loads(snapshot["insight_text"])
+            if isinstance(data, dict):
+                review = data
+        except (ValueError, TypeError):
+            logging.warning("Invalid review for meal %s", row["id"])
+    analysis = None
+    if stored:
+        analysis = {
+            "macros": {key: stored.get(key) for key in ("protein", "carbs", "fat")},
+            "glycemicImpact": stored.get("glycemic_impact"),
+            "predictedSpike": stored.get("predicted_spike"),
+            "suggestions": stored["suggestions"] if isinstance(stored.get("suggestions"), list) else [],
+            "foods": review.get("foods", []),
+        }
+    return {
+        "mealId": row["id"], "userId": user_id, "meal": row["meal_text"],
+        "mealType": row["meal_type"], "timestamp": row["meal_time"],
+        "analysis": analysis, "coaching": review.get("coaching"),
+        "insights": review.get("insights", []),
+        "patterns": review.get("patterns") or compute_user_patterns(window),
+        "status": "completed" if analysis else "analysis_unavailable",
+    }
+
+
+def get_meal_history(user_id, limit, offset):
+    # Nine older rows complete the ten-meal window for legacy entries.
+    rows = meal_repo.get_history(user_id, offset, limit + 9)
+    for row in rows:
+        latest = _latest(row.get("meal_analysis"))
+        row["meal_analysis"] = [latest] if latest else []
+    return {
+        "meals": [_history_entry(row, user_id, rows[i:i + 10])
+                  for i, row in enumerate(rows[:limit])],
+        "hasMore": len(rows) > limit,
+    }
+
+
 def process_meal(request_payload):
     user_id = str(request_payload.userId)
     text = request_payload.mealText
@@ -25,6 +73,7 @@ def process_meal(request_payload):
         "mealId": meal_id,
         "userId": user_id,
         "meal": text,
+        "mealType": meal_type,
         "analysis": None,
         "patterns": None,
         "insights": [],
@@ -62,6 +111,11 @@ def process_meal(request_payload):
         result["insights"] = insight_engine.generate_personalized_insights(
             user_id, text, compute_user_patterns(previous), analysis, meal_type, food_history
         )
+        stage = "review_storage"
+        meal_repo.save_review(user_id, meal_id, {
+            "foods": analysis.get("foods", []), "coaching": result["coaching"],
+            "patterns": result["patterns"], "insights": result["insights"],
+        })
     except (APIError, httpx.TransportError, FoodPatternConflict) as exc:
         logging.error("Meal %s failed at %s (%s, code=%s)", meal_id, stage,
                       type(exc).__name__, getattr(exc, "code", None))

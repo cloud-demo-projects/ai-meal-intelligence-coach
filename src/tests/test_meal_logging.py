@@ -145,3 +145,58 @@ class MealLoggingTests(unittest.TestCase):
             "avgImpactScore": 2, "recentAvgImpact": 2.33, "highImpactCount": 2,
             "mealTypeImpact": {"lunch": 2, "dinner": 2}
         })
+
+    def history(self, **params):
+        from routes.log_meal import list_meals
+        return list_meals(func.HttpRequest(method="GET", url="/api/users/id/meals", body=b"",
+            route_params={"userId": params.pop("user", "550e8400-e29b-41d4-a716-446655440000")},
+            params=params))
+
+    def test_history_restores_review_and_filters_by_profile(self):
+        logged = json.loads(self.log_meal(self.request).get_body())
+        snapshot = self.table.insert.call_args.args[0]
+        self.assertEqual(snapshot["insight_type"], "meal_review_v1")
+        self.table.reset_mock()
+        query = self.table.select.return_value
+        filtered = query.eq.return_value.eq.return_value.eq.return_value
+        page = filtered.order.return_value.order.return_value.range
+        row = dict(id="meal-id", meal_text="lunch", meal_time="2026-12-01", meal_type="lunch",
+                   insights=[snapshot], meal_analysis=[dict(glycemic_impact="low", protein="1")])
+        page.return_value.execute.return_value.data = [row, dict(row, id="older")]
+        response = self.history(limit="1", offset="2")
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.get_body())
+        self.assertTrue(data["hasMore"])
+        self.assertEqual(len(data["meals"]), 1)
+        restored = data["meals"][0]
+        for key in ("patterns", "insights", "coaching"):
+            self.assertEqual(restored[key], logged[key])
+        self.assertEqual(restored["analysis"]["foods"], logged["analysis"]["foods"])
+        query.eq.assert_called_once_with("user_id", logged["userId"])
+        query.eq.return_value.eq.assert_called_once_with("insights.user_id", logged["userId"])
+        page.assert_called_once_with(2, 11)
+        self.table.insert.assert_not_called()
+        self.create.assert_called_once()
+
+    def test_history_validates_before_lookup(self):
+        for params in ({"user":"bad"}, {"offset":"-1"}, {"limit":"0"}, {"limit":"101"}):
+            self.assertEqual(self.history(**params).status_code, 400)
+        self.table.select.assert_not_called()
+
+    def test_legacy_meals_and_empty_history(self):
+        from services.meal_service import meal_repo
+        row = dict(id="old", meal_text="a", meal_time=None, meal_type=None, insights=[])
+        with patch.object(meal_repo, "get_history", return_value=[
+            dict(row, meal_analysis=[]),
+            dict(row, id="older", meal_analysis=[{"glycemic_impact":"high"}])
+        ]):
+            data = json.loads(self.history().get_body())
+            self.assertFalse(data["hasMore"])
+            unscored, scored = data["meals"]
+            self.assertIsNone(unscored["analysis"])
+            self.assertEqual(scored["analysis"]["glycemicImpact"], "high")
+            self.assertIsNone(scored["coaching"])
+            self.assertEqual(scored["patterns"]["avgImpactScore"], 3)
+        with patch.object(meal_repo, "get_history", return_value=[]):
+            self.assertEqual(json.loads(self.history().get_body()), {"meals": [], "hasMore": False})
+        self.create.assert_not_called()

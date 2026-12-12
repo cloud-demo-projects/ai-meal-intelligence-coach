@@ -1,6 +1,7 @@
 # log meal to DB without analysis - used when we want to log meal first and analyze later (e.g. with image upload flow)
 import datetime
 import logging
+import json
 from database.base_repository import BaseRepository
 from uuid import UUID, uuid5
 from postgrest.exceptions import APIError
@@ -12,6 +13,31 @@ class FoodPatternConflict(Exception):
 
 
 class MealRepository(BaseRepository):
+    REVIEW_TYPE = "meal_review_v1"
+
+    def save_review(self, user_id, meal_id, review):
+        # Store only the parts of the response absent from meals and meal_analysis.
+        self.db.table("insights").insert({
+            "user_id": user_id,
+            "meal_id": meal_id,
+            "insight_type": self.REVIEW_TYPE,
+            "insight_text": json.dumps(review),
+        }).execute()
+
+    def get_history(self, user_id, offset, limit):
+        return (
+            self.db.table("meals")
+            .select("id,meal_text,meal_type,meal_time,"
+                    "meal_analysis(protein,carbs,fat,glycemic_impact,predicted_spike,suggestions,created_at),"
+                    "insights(insight_text,created_at)")
+            .eq("user_id", user_id)
+            .eq("insights.user_id", user_id)
+            .eq("insights.insight_type", self.REVIEW_TYPE)
+            .order("meal_time", desc=True)
+            .order("id", desc=True)
+            .range(offset, offset + limit - 1)
+            .execute().data
+        )
 
     def get_recent_meals(self, user_id, limit=10):
 

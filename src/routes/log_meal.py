@@ -1,13 +1,39 @@
 import azure.functions as func
 import logging
 import json
+from uuid import UUID
 import httpx
 from postgrest.exceptions import APIError
 from models.payload import MealLog
-from services.meal_service import process_meal
+from services.meal_service import get_meal_history, process_meal
 from helpers.utils import validate_payload
 
 app =func.Blueprint()
+
+
+@app.route(route="users/{userId}/meals", methods=["GET"], auth_level=func.AuthLevel.FUNCTION)
+def list_meals(req: func.HttpRequest) -> func.HttpResponse:
+    def respond(body, status):
+        return func.HttpResponse(json.dumps(body), status_code=status, mimetype="application/json",
+                                 headers={"Cache-Control": "private, no-store"})
+
+    try:
+        user_id = str(UUID(req.route_params.get("userId", "")))
+        limit = int(req.params.get("limit", "20"))
+        offset = int(req.params.get("offset", "0"))
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError
+    except ValueError:
+        return respond({"error": "Use a valid user UUID, limit 1–100 and offset >= 0."}, 400)
+
+    try:
+        result = get_meal_history(user_id, limit, offset)
+        logging.info("Fetched %d meals for user %s at offset %d", len(result["meals"]), user_id, offset)
+        return respond(result, 200)
+    except (APIError, httpx.TransportError) as exc:
+        logging.error("History lookup failed for user %s (%s, code=%s)", user_id,
+                      type(exc).__name__, getattr(exc, "code", None))
+        return respond({"error": "Meal history is unavailable."}, 503)
 
 @app.route(route="meals", methods=["POST"], auth_level=func.AuthLevel.FUNCTION)
 def log_meal(req: func.HttpRequest) -> func.HttpResponse:
