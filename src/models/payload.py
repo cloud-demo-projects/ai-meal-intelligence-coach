@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import List, Literal
 from uuid import UUID
 
@@ -7,7 +7,19 @@ class Macros(BaseModel):
     carbs: str
     fat: str
 
+class FoodEstimate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, str_to_lower=True)
+    name: str = Field(min_length=1, max_length=100)
+    glycemicImpact: Literal["low", "medium", "high", "unknown"] = "unknown"
+
+    @field_validator("glycemicImpact", mode="before")
+    @classmethod
+    def normalize_impact(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+
 class MealAnalysis(BaseModel):
+    foods: list[FoodEstimate] = Field(default_factory=list)
     macros: Macros
     glycemicImpact: Literal["low", "medium", "high"]
     predictedSpike: str

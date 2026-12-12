@@ -1,11 +1,9 @@
-from database.meal_repository import MealRepository
+import logging
 from helpers.utils import impact_to_score
-
-meal_repo = MealRepository()
 
 
 class InsightEngine:
-    def generate_personalized_insights(self, user_id, meal_text, patterns, analysis, meal_type=None):
+    def generate_personalized_insights(self, user_id, meal_text, patterns, analysis, meal_type=None, food_history=()):
         score = impact_to_score(analysis.get("glycemicImpact"))
         if score is None:
             return []
@@ -27,5 +25,13 @@ class InsightEngine:
         if not insights:
             insights.append(f"Estimated glycemic impact: {analysis['glycemicImpact']}.")
 
-        insights.extend(meal_repo.add_food_insights(user_id, meal_text))
+        logging.debug("Generating food insights from meal: %r", meal_text)
+        food_insights = [
+            f"{row['food_name']}: average estimated impact {row['avg_score']}/3 "
+            f"across {row['count']} previous meals."
+            for row in food_history if row["count"] >= 2
+        ]
+        logging.info("Generated %d food insights for user %s", len(food_insights), user_id)
+        logging.debug("Generated food insights: %s", food_insights)
+        insights.extend(food_insights)
         return insights

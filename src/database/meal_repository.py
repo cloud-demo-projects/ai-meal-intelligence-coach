@@ -2,7 +2,13 @@
 import datetime
 import logging
 from database.base_repository import BaseRepository
-from helpers.utils import impact_to_score, extract_foods
+from uuid import UUID, uuid5
+from postgrest.exceptions import APIError
+from helpers.utils import impact_to_score
+
+
+class FoodPatternConflict(Exception):
+    pass
 
 
 class MealRepository(BaseRepository):
@@ -20,83 +26,58 @@ class MealRepository(BaseRepository):
 
 
     def update_food_patterns(self, user_id, meal_text, analysis):
+        """Return prior ingredient estimates and record each known food once."""
         logging.info("Updating food patterns for user %s based on meal: %r", user_id, meal_text)
         logging.debug("AI meal analysis for user %s: %s", user_id, analysis)
+        # Stable IDs separate individual estimates from legacy random-ID meal scores.
+        foods = {
+            str(uuid5(UUID(user_id), "ingredient-v1:" + item["name"])): item
+            for item in analysis.get("foods", [])
+            if impact_to_score(item["glycemicImpact"]) is not None
+        }
+        if not foods:
+            return []
+        rows = self._food_rows(user_id, list(foods))
+        for key, food in foods.items():
+            score = impact_to_score(food["glycemicImpact"])
+            self._record_estimate(user_id, key, food["name"], score, rows.get(key))
+        return list(rows.values())
 
-        foods = extract_foods(meal_text)
-        score = impact_to_score(analysis.get("glycemicImpact"))
+    def _food_rows(self, user_id, keys):
+        response = (
+            self.db.table("food_patterns")
+            .select("id,food_name,count,total_score,avg_score")
+            .eq("user_id", user_id)
+            .in_("id", keys)
+            .execute()
+        )
+        return {row["id"]: row for row in response.data}
 
-        if score is None:
-            return
-
-        for food in foods:
-
-            # check if food already exists
-            res = self.db.table("food_patterns") \
-                .select("*") \
-                .eq("user_id", user_id) \
-                .eq("food_name", food) \
-                .execute()
-
-            if res.data:
-                record = res.data[0]
-
-                new_count = record["count"] + 1
-                new_total = record["total_score"] + score
-                new_avg = round(new_total / new_count, 2)
-
-                self.db.table("food_patterns").update({
-                    "count": new_count,
-                    "total_score": new_total,
-                    "avg_score": new_avg
-                }).eq("id", record["id"]).execute()
-
+    def _record_estimate(self, user_id, key, name, score, previous):
+        # Retry if another request creates or advances this row after our read.
+        for attempt in range(3):
+            if attempt:
+                previous = self._food_rows(user_id, [key]).get(key)
+            count = previous["count"] + 1 if previous else 1
+            total = previous["total_score"] + score if previous else score
+            values = {
+                "count": count, "total_score": total, "avg_score": round(total / count, 2),
+                "last_updated": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }
+            table = self.db.table("food_patterns")
+            if previous:
+                saved = (table.update(values).eq("user_id", user_id).eq("id", key)
+                         .eq("count", previous["count"]).execute())
+                if saved.data:
+                    return
             else:
-                self.db.table("food_patterns").insert({
-                    "user_id": user_id,
-                    "food_name": food,
-                    "count": 1,
-                    "total_score": score,
-                    "avg_score": score
-                }).execute()
-
-
-    def add_food_insights(self, user_id, meal_text):
-        logging.debug("Extracting foods for insights from meal: %r", meal_text)
-
-        foods = extract_foods(meal_text)
-
-        good = []
-        bad = []
-
-        for food in foods:
-            res = self.db.table("food_patterns") \
-                .select("avg_score") \
-                .eq("user_id", user_id) \
-                .eq("food_name", food) \
-                .execute()
-
-            if res.data:
-                score = res.data[0]["avg_score"]
-
-                if score <= 1.5:
-                    good.append(food)
-                elif score >= 2:
-                    bad.append(food)
-
-        insights = []
-
-        if good:
-            insights.append(f"Previous meals with these foods had lower estimated impact: {', '.join(good)}")
-
-        if bad:
-            insights.append(f"Previous meals with these foods had moderate or higher estimated impact: {', '.join(bad)}")
-
-        logging.info("Generated %d food insights for user %s", len(insights), user_id)
-        logging.debug("Generated food insights: %s", insights)
-
-        return insights
-
+                try:
+                    table.insert(dict(values, id=key, user_id=user_id, food_name=name)).execute()
+                    return
+                except APIError as exc:
+                    if exc.code != "23505":
+                        raise
+        raise FoodPatternConflict(name)
 
     def log_meal(self, request_payload):
         user_id = str(request_payload.userId)

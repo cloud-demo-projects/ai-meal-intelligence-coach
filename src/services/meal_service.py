@@ -8,7 +8,7 @@ from postgrest.exceptions import APIError
 from ai.azureopenai_client import analyze_meal
 from helpers.pattern_engine import compute_user_patterns
 from helpers.insight_engine import InsightEngine
-from database.meal_repository import MealRepository
+from database.meal_repository import FoodPatternConflict, MealRepository
 from database.analysis_repository import AnalysisRepository
 
 meal_repo = MealRepository()
@@ -47,12 +47,11 @@ def process_meal(request_payload):
         history = meal_repo.get_recent_meals(user_id, limit=11)
         previous = [meal for meal in history if meal.get("id") != meal_id][:10]
         result["patterns"] = compute_user_patterns(history[:10])
-        # Compare with prior meals before adding this meal to food scores.
+        food_history = meal_repo.update_food_patterns(user_id, text, analysis)
         result["insights"] = insight_engine.generate_personalized_insights(
-            user_id, text, compute_user_patterns(previous), analysis, meal_type
+            user_id, text, compute_user_patterns(previous), analysis, meal_type, food_history
         )
-        meal_repo.update_food_patterns(user_id, text, analysis)
-    except (APIError, httpx.TransportError) as exc:
+    except (APIError, httpx.TransportError, FoodPatternConflict) as exc:
         logging.error("Meal %s saved but processing incomplete (%s)", meal_id, type(exc).__name__)
         return {**result, "status": "processing_incomplete"}
 

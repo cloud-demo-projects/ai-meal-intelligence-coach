@@ -1,19 +1,36 @@
 import azure.functions as func
 import json
 import re
-from models.payload import MealAnalysis
+from models.payload import FoodEstimate, MealAnalysis
 from pydantic import ValidationError
 
-def extract_foods(meal_text: str):
+NON_FOODS = {
+    "and", "with", "of", "a", "the", "cup", "cups", "g", "gram", "grams", "kg",
+    "ml", "oz", "tbsp", "tsp", "serving", "servings", "slice", "slices",
+}
 
-    # VERY simple tokenizer (upgrade later)
-    stop_words = {"with", "and", "the", "a", "of"}
 
-    words = meal_text.lower().replace(",", "").split()
-
-    foods = [w for w in words if w not in stop_words]
-
-    return list(set(foods))  # unique foods
+def extract_foods(meal_text, candidates):
+    """Keep distinct food phrases supported by the input, without guessing scores."""
+    if not isinstance(candidates, list):
+        return []
+    text = " ".join(meal_text.casefold().split())
+    foods = {}
+    for item in candidates:
+        try:
+            food = FoodEstimate.model_validate(item)
+        except ValidationError:
+            continue
+        name = " ".join(food.name.casefold().split()).strip(" .,;:!?")
+        if not any(c.isalpha() for c in name) or name in NON_FOODS:
+            continue
+        if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
+            continue
+        food.name = name
+        if name in foods and foods[name].glycemicImpact != food.glycemicImpact:
+            food.glycemicImpact = "unknown"
+        foods[name] = food
+    return list(foods.values())
 
 
 def validate_payload(req: func.HttpRequest, model_class):
@@ -40,7 +57,7 @@ def extract_json(text: str) -> str:
     return text
 
 
-def safe_parse_ai_output(raw_text: str):
+def safe_parse_ai_output(raw_text: str, meal_text: str = ""):
     """
     1. Clean text
     2. Parse JSON
@@ -51,6 +68,7 @@ def safe_parse_ai_output(raw_text: str):
     try:
         cleaned = extract_json(raw_text)
         data = json.loads(cleaned)
+        data["foods"] = extract_foods(meal_text, data.get("foods"))
 
         # strict validation
         validated = MealAnalysis(**data)

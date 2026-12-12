@@ -15,9 +15,8 @@ class MealLoggingTests(unittest.TestCase):
             AZURE_OPENAI_DEPLOYMENT="test"))
         ai = self.enterContext(patch("openai.AzureOpenAI"))
         from services import meal_service
-        from helpers import insight_engine
         from ai import azureopenai_client
-        for repo in (meal_service.meal_repo, meal_service.analysis_repo, insight_engine.meal_repo):
+        for repo in (meal_service.meal_repo, meal_service.analysis_repo):
             self.enterContext(patch.object(repo, "db", database.return_value))
         self.enterContext(patch.object(azureopenai_client, "client", ai.return_value))
         from routes.log_meal import log_meal
@@ -25,7 +24,7 @@ class MealLoggingTests(unittest.TestCase):
         table = database.return_value.table.return_value
         table.insert.return_value.execute.return_value.data = [{"id": "meal-id"}]
         query = table.select.return_value.eq.return_value
-        query.eq.return_value.execute.return_value.data = []
+        query.in_.return_value.execute.return_value.data = []
         query.order.return_value.limit.return_value.execute.return_value.data = [
             {"meal_analysis": [{"glycemic_impact": "high"}]},
             {"id": "meal-id", "meal_analysis": [{"glycemic_impact": "low"}]}
@@ -34,6 +33,7 @@ class MealLoggingTests(unittest.TestCase):
         reply.choices[0].message.content = json.dumps({
             "macros": {"protein": "1", "carbs": "2", "fat": "3"},
             "glycemicImpact": "low", "predictedSpike": "private-estimate",
+            "foods": [{"name": "private-meal", "glycemicImpact": "low"}],
             "suggestions": []
         })
         payload = {"userId": "550e8400-e29b-41d4-a716-446655440000", "mealText": "private-meal", "mealType": "lunch"}
